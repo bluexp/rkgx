@@ -11,20 +11,22 @@ const today = beijingDate();
 
 const [meta, chapters, latestBlogRes] = await Promise.all([
   getCachedSiteMeta(db),
-  getCachedChapters(db),
-  db
-    .prepare(
-      "SELECT slug, title, summary, published_date FROM articles WHERE series = 'blog' ORDER BY published_date DESC, rowid ASC LIMIT 4"
-    )
-    .all<{
-      slug: string;
-      title: string;
-      summary: string;
-      published_date: string;
-    }>(),
+  user ? getCachedChapters(db) : [],
+  user
+    ? db
+        .prepare(
+          "SELECT slug, title, summary, published_date FROM articles WHERE series = 'blog' ORDER BY published_date DESC, rowid ASC LIMIT 4"
+        )
+        .all<{
+          slug: string;
+          title: string;
+          summary: string;
+          published_date: string;
+        }>()
+    : null,
 ]);
 
-const blogs = latestBlogRes.results || [];
+const blogs = latestBlogRes?.results || [];
 const versionLabel = formatVersionLabel(meta, Astro.locals.runtime?.env?.CONTENT_VERSION || "");
 
 let dueReviewCount = 0;
@@ -152,7 +154,7 @@ const totalQuestions =
   Number(meta.textbook_ex_count || 0);
 ---
 
-<BaseLayout title="软考高项自学站 · rkgx.cc" activeNav="home" versionLabel={versionLabel}>
+<BaseLayout title="软考高项自学站 · rkgx.cc" activeNav="home" versionLabel={versionLabel} compactHome={!user}>
   {user ? (
     <section class="hero-section">
       <div class="wrap">
@@ -309,264 +311,799 @@ const totalQuestions =
       </div>
     </section>
   ) : (
-    <section class="hero-section">
-      <div class="wrap">
-        <div class="hero-card">
-          <div>
-            <span class="hero-eyebrow">
+    <section class="gh-stage">
+      <div class="wrap gh-wrap">
+        <div class="gh-grid">
+          {/* Left: Swiss Editorial Headline & Actions */}
+          <div class="gh-copy">
+            <span class="gh-eyebrow">
+              <span class="gh-dot" aria-hidden="true"></span>
               <span>软考高级</span>
-              <span>·</span>
+              <span class="gh-sep">·</span>
               <span>第 4 版教材免费自学站</span>
-              <span>·</span>
+              <span class="gh-sep">·</span>
               <a
                 href="https://github.com/bluexp/rkgx"
                 target="_blank"
                 rel="noopener noreferrer"
-                style="color:inherit;text-decoration:underline;text-underline-offset:3px;"
+                class="gh-oss-link"
               >
                 MIT 开源
               </a>
             </span>
-            <h1 class="hero-title">
-              信息系统项目管理师<br />把厚教材读薄，把真题练透
+
+            <h1 class="gh-title">
+              信息系统项目管理师
+              <span class="gh-title-accent">教材读薄，真题练透</span>
             </h1>
-            <p class="hero-desc">
-              750 页官方教材不用死磕：先读<strong>学习笔记</strong>理清重点，难懂的地方看<strong>教材改写版</strong>，学完一章做一章真题，错题自动安排复习。
+
+            <p class="gh-desc">
+              750 页官方教材不必死磕：先读<strong>学习笔记</strong>理清重点，难懂处看<strong>教材改写版</strong>，学完一章练一章真题，错题自动安排复习。
             </p>
-            <div class="hero-cta">
-              <a href="/study/" class="btn btn-hero-main">从第 1 章读笔记</a>
-              <a href="/notes/" class="btn btn-hero-ghost">看教材改写版</a>
-              <a href="/learn/" class="btn btn-hero-ghost">按章刷题</a>
+
+            <div class="gh-actions">
+              <a href="/study/" class="btn gh-btn-primary">
+                <span>从第 1 章读笔记</span>
+                <span class="gh-arrow" aria-hidden="true">→</span>
+              </a>
+              <a href="/notes/" class="btn btn-secondary gh-btn-sec">看教材改写版</a>
+              <a href="/learn/" class="btn btn-secondary gh-btn-sec">按章刷题</a>
             </div>
           </div>
 
-          <div class="hero-metrics">
-            <div class="metric-box">
-              <div class="metric-val tabular">{meta.study_count || "120"}</div>
-              <div class="metric-lbl">篇 · 学习笔记</div>
-            </div>
-            <div class="metric-box">
-              <div class="metric-val tabular">{meta.notes_count || "402"}</div>
-              <div class="metric-lbl">篇 · 教材改写版</div>
-            </div>
-            <div class="metric-box">
-              <div class="metric-val tabular">{totalQuestions || "1103"}+</div>
-              <div class="metric-lbl">道 · 历年真题与练习</div>
-            </div>
-            <div class="metric-box">
-              <div class="metric-val tabular">{meta.case_count || "33"}</div>
-              <div class="metric-lbl">道 · 下午案例大题</div>
-            </div>
+          {/* Right: 2x2 Clickable Architectural Module Bento */}
+          <div class="gh-bento" aria-label="核心学习模块">
+            <a href="/study/" class="gh-tile">
+              <div class="gh-tile-top">
+                <span class="gh-ic gh-ic-brand">
+                  <LucideIcon name="book-open" size={18} />
+                </span>
+                <span class="gh-tile-go" aria-hidden="true">↗</span>
+              </div>
+              <div class="gh-tile-num tabular">
+                {meta.study_count || "120"}<span class="gh-tile-unit">篇</span>
+              </div>
+              <div class="gh-tile-title">学习笔记</div>
+              <div class="gh-tile-sub">一节一篇重点提纲，标清教材页码</div>
+            </a>
+
+            <a href="/notes/" class="gh-tile">
+              <div class="gh-tile-top">
+                <span class="gh-ic gh-ic-amber">
+                  <LucideIcon name="edit" size={18} />
+                </span>
+                <span class="gh-tile-go" aria-hidden="true">↗</span>
+              </div>
+              <div class="gh-tile-num tabular">
+                {meta.notes_count || "402"}<span class="gh-tile-unit">篇</span>
+              </div>
+              <div class="gh-tile-title">教材改写版</div>
+              <div class="gh-tile-sub">白话拆解晦涩概念，配真实项目例</div>
+            </a>
+
+            <a href="/exams/" class="gh-tile">
+              <div class="gh-tile-top">
+                <span class="gh-ic gh-ic-brand">
+                  <LucideIcon name="clipboard-check" size={18} />
+                </span>
+                <span class="gh-tile-go" aria-hidden="true">↗</span>
+              </div>
+              <div class="gh-tile-num tabular">
+                {totalQuestions || "1103"}+<span class="gh-tile-unit">道</span>
+              </div>
+              <div class="gh-tile-title">历年真题与练习</div>
+              <div class="gh-tile-sub">近 11 批真题 + 24 章原创逐题解析</div>
+            </a>
+
+            <a href="/exams/cases/" class="gh-tile">
+              <div class="gh-tile-top">
+                <span class="gh-ic gh-ic-muted">
+                  <LucideIcon name="history" size={18} />
+                </span>
+                <span class="gh-tile-go" aria-hidden="true">↗</span>
+              </div>
+              <div class="gh-tile-num tabular">
+                {meta.case_count || "33"}<span class="gh-tile-unit">道</span>
+              </div>
+              <div class="gh-tile-title">下午案例大题</div>
+              <div class="gh-tile-sub">在线拟写要点，展开对照参考答案</div>
+            </a>
           </div>
         </div>
-      </div>
-    </section>
-  )}
 
-  <!-- Two Reading Series -->
-  <section class="section-block">
-    <div class="wrap">
-      <div class="section-head">
-        <div>
-          <h2 class="section-title">学习笔记与教材改写版</h2>
-          <p class="section-sub">两套资料都标好了教材页码，零基础建议先看学习笔记</p>
-        </div>
-      </div>
-      <div class="grid-2">
-        <a href="/study/" class="card card-link">
-          <div class="card-kicker">
-            <span class="badge badge-brand">零基础首选</span>
-            <span class="mono tabular">{meta.study_count || 120} 篇</span>
-          </div>
-          <h3 class="card-title" style="font-size:19px;">学习笔记</h3>
-          <p class="card-desc">
-            一节一篇重点提纲，帮你快速理清核心概念和易混点，读完附一道随堂小测。
-          </p>
-          <div class="card-foot">
-            <span>覆盖第 1–24 章</span>
-            <span style="color:var(--brand);font-weight:600;">开始阅读 →</span>
-          </div>
-        </a>
-
-        <a href="/notes/" class="card card-link">
-          <div class="card-kicker">
-            <span class="badge badge-amber">难点讲透</span>
-            <span class="mono tabular">{meta.notes_count || 402} 篇</span>
-          </div>
-          <h3 class="card-title" style="font-size:19px;">教材改写版</h3>
-          <p class="card-desc">
-            觉得教材原话太拗口就看这套，用大白话和项目例子把生涩概念一步步讲明白。
-          </p>
-          <div class="card-foot">
-            <span>按小节拆解</span>
-            <span style="color:var(--brand);font-weight:600;">查看目录 →</span>
-          </div>
-        </a>
-      </div>
-    </div>
-  </section>
-
-  <!-- Exam Bank Modules -->
-  <section class="section-block" style="padding-top:0;">
-    <div class="wrap">
-      <div class="section-head">
-        <div>
-          <h2 class="section-title">题库与专题训练</h2>
-          <p class="section-sub">每道题都标了教材页码和解析，不用自己到处翻书找依据</p>
-        </div>
-        <a href="/exams/" class="btn btn-secondary btn-sm">全部题库</a>
-      </div>
-
-      <div class="grid-3">
-        <a href="/learn/" class="card card-link">
-          <div class="card-kicker">
-            <span class="badge badge-brand">边学边练</span>
-            <span class="mono">第 1–24 章</span>
-          </div>
-          <h3 class="card-title">章节同步练习</h3>
-          <p class="card-desc">读完一章练一章，马上检验有没有真学会。</p>
-          <div class="card-foot"><span>真题 + 原创题</span><span style="color:var(--brand);">去练习 →</span></div>
-        </a>
-
-        <a href="/exams/" class="card card-link">
-          <div class="card-kicker">
-            <span class="badge badge-brand">上午选择题</span>
-            <span class="mono tabular">{meta.general_count || 686} 题</span>
-          </div>
-          <h3 class="card-title">2023–2026 历年真题</h3>
-          <p class="card-desc">近 11 批考试真题按卷练习，逐题配解析和页码。</p>
-          <div class="card-foot"><span>共 11 套试卷</span><span style="color:var(--brand);">选试卷 →</span></div>
-        </a>
-
-        <a href="/exams/cases/" class="card card-link">
-          <div class="card-kicker">
-            <span class="badge badge-amber">下午问答题</span>
-            <span class="mono tabular">{meta.case_count || 33} 题</span>
-          </div>
-          <h3 class="card-title">下午案例分析</h3>
-          <p class="card-desc">先在网页上写答题要点，再展开参考答案逐条对照。</p>
-          <div class="card-foot"><span>登录后自动存草稿</span><span style="color:var(--brand);">练案例 →</span></div>
-        </a>
-
-        <a href="/exams/calculations/" class="card card-link">
-          <div class="card-kicker">
-            <span class="badge badge-ok">必拿分项</span>
-            <span class="mono tabular">{meta.calc_topic_count || 10} 专题</span>
-          </div>
-          <h3 class="card-title">计算题专题</h3>
-          <p class="card-desc">把挣值、关键路径等常考计算拆成固定解题步骤。</p>
-          <div class="card-foot"><span>附公式与例题</span><span style="color:var(--brand);">学计算 →</span></div>
-        </a>
-
-        <a href="/exams/original/" class="card card-link">
-          <div class="card-kicker">
-            <span class="badge badge-muted">查漏补缺</span>
-            <span class="mono tabular">{meta.original_count || 192} 题</span>
-          </div>
-          <h3 class="card-title">24 章原创练习</h3>
-          <p class="card-desc">每章 8 道易错辨析题，测测是背熟了答案还是真懂了。</p>
-          <div class="card-foot"><span>每题附排除解析</span><span style="color:var(--brand);">去自测 →</span></div>
-        </a>
-
-        <a href="/exams/supplement/" class="card card-link">
-          <div class="card-kicker">
-            <span class="badge badge-err">考前补充</span>
-            <span class="mono tabular">{meta.supplement_count || 28} 考点</span>
-          </div>
-          <h3 class="card-title">超纲新题与课后题</h3>
-          <p class="card-desc">汇总教材外的新法规政策真题，附教材课后题答案核对。</p>
-          <div class="card-foot"><span>附官方原文链接</span><span style="color:var(--brand);">去看看 →</span></div>
-        </a>
-      </div>
-    </div>
-  </section>
-
-  <!-- 24-Chapter Knowledge Map -->
-  <section class="section-block" style="padding-top:0;">
-    <div class="wrap">
-      <div class="section-head">
-        <div>
-          <h2 class="section-title">24 章目录速查</h2>
-          <p class="section-sub">点任意一章，直接做本章练习或看对应笔记</p>
-        </div>
-      </div>
-      <div class="grid-4">
-        {chapters.map((ch) => (
-          <a href={`/learn/?chapter=${ch.code}`} class="card card-link" style="padding:14px 16px;">
-            <span class="mono tabular" style="font-size:12px;font-weight:700;color:var(--brand);">
-              第 {ch.code} 章
-            </span>
-            <span style="font-size:14.5px;font-weight:600;margin-top:4px;color:var(--ink-primary);">
-              {ch.title}
+        {/* Bottom 4-Step Learning Loop Ribbon */}
+        <div class="gh-flow" aria-label="四步自学闭环">
+          <a href="/study/" class="gh-step">
+            <span class="gh-step-no tabular">01</span>
+            <span class="gh-step-body">
+              <strong>读学习笔记</strong>
+              <span>10 分钟抓章节主干</span>
             </span>
           </a>
-        ))}
-      </div>
-    </div>
-  </section>
-
-  <!-- Editorial Blog -->
-  {blogs.length > 0 && (
-    <section class="section-block" style="padding-top:0;">
-      <div class="wrap">
-        <div class="section-head">
-          <div>
-            <h2 class="section-title">博客</h2>
-            <p class="section-sub">网站更新记录与备考经验</p>
-          </div>
-          <a href="/blog/" class="btn btn-secondary btn-sm">全部文章</a>
-        </div>
-        <div class="grid-2">
-          {blogs.map((post) => (
-            <a href={`/blog/${post.slug}/`} class="card card-link">
-              <div class="card-kicker">
-                <span class="badge badge-brand">博客</span>
-                <span class="mono">{post.published_date}</span>
-              </div>
-              <h3 class="card-title">{post.title}</h3>
-              <p class="card-desc">{post.summary}</p>
-            </a>
-          ))}
+          <a href="/notes/" class="gh-step">
+            <span class="gh-step-no tabular">02</span>
+            <span class="gh-step-body">
+              <strong>查教材改写</strong>
+              <span>卡壳处看白话拆解</span>
+            </span>
+          </a>
+          <a href="/learn/" class="gh-step">
+            <span class="gh-step-no tabular">03</span>
+            <span class="gh-step-body">
+              <strong>做同步真题</strong>
+              <span>学完一章立即检验</span>
+            </span>
+          </a>
+          <a href="/review/" class="gh-step">
+            <span class="gh-step-no tabular">04</span>
+            <span class="gh-step-body">
+              <strong>复错题队列</strong>
+              <span>到期自动提醒巩固</span>
+            </span>
+          </a>
         </div>
       </div>
     </section>
   )}
-  <!-- Open-Source Declaration -->
-  <section class="section-block" style="padding-top:0;">
-    <div class="wrap">
-      <div
-        class="card"
-        style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:16px;padding:20px 22px;"
-      >
-        <div style="display:flex;align-items:flex-start;gap:14px;max-width:680px;">
-          <div
-            style="width:40px;height:40px;border-radius:12px;background:var(--bg-subtle);border:1px solid var(--border-hairline);display:grid;place-items:center;flex-shrink:0;color:var(--ink-primary);"
-            aria-hidden="true"
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
-            </svg>
-          </div>
-          <div>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
-              <strong style="font-size:15.5px;color:var(--ink-primary);">本站代码已在 GitHub 开源</strong>
-              <span class="badge badge-brand" style="font-size:11.5px;">MIT License</span>
+
+  {user && (
+    <Fragment>
+      <!-- Two Reading Series -->
+      <section class="section-block">
+        <div class="wrap">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title">学习笔记与教材改写版</h2>
+              <p class="section-sub">两套资料都标好了教材页码，零基础建议先看学习笔记</p>
             </div>
-            <p style="margin:0;font-size:13.5px;line-height:1.6;color:var(--ink-muted);">
-              rkgx.cc 基于 Astro 5 + Preact + Hono + Cloudflare Workers / D1 构建，遵循 MIT 协议完全开源（源码不含受版权保护的教材与真题原稿）。欢迎下载源码、Star、提 Issue 或参与共建。
-            </p>
+          </div>
+          <div class="grid-2">
+            <a href="/study/" class="card card-link">
+              <div class="card-kicker">
+                <span class="badge badge-brand">零基础首选</span>
+                <span class="mono tabular">{meta.study_count || 120} 篇</span>
+              </div>
+              <h3 class="card-title" style="font-size:19px;">学习笔记</h3>
+              <p class="card-desc">
+                一节一篇重点提纲，帮你快速理清核心概念和易混点，读完附一道随堂小测。
+              </p>
+              <div class="card-foot">
+                <span>覆盖第 1–24 章</span>
+                <span style="color:var(--brand);font-weight:600;">开始阅读 →</span>
+              </div>
+            </a>
+
+            <a href="/notes/" class="card card-link">
+              <div class="card-kicker">
+                <span class="badge badge-amber">难点讲透</span>
+                <span class="mono tabular">{meta.notes_count || 402} 篇</span>
+              </div>
+              <h3 class="card-title" style="font-size:19px;">教材改写版</h3>
+              <p class="card-desc">
+                觉得教材原话太拗口就看这套，用大白话和项目例子把生涩概念一步步讲明白。
+              </p>
+              <div class="card-foot">
+                <span>按小节拆解</span>
+                <span style="color:var(--brand);font-weight:600;">查看目录 →</span>
+              </div>
+            </a>
           </div>
         </div>
-        <a
-          href="https://github.com/bluexp/rkgx"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="btn btn-secondary btn-sm"
-          style="white-space:nowrap;"
-        >
-          查看 GitHub 源码 →
-        </a>
-      </div>
-    </div>
-  </section>
+      </section>
+
+      <!-- Exam Bank Modules -->
+      <section class="section-block" style="padding-top:0;">
+        <div class="wrap">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title">题库与专题训练</h2>
+              <p class="section-sub">每道题都标了教材页码和解析，不用自己到处翻书找依据</p>
+            </div>
+            <a href="/exams/" class="btn btn-secondary btn-sm">全部题库</a>
+          </div>
+
+          <div class="grid-3">
+            <a href="/learn/" class="card card-link">
+              <div class="card-kicker">
+                <span class="badge badge-brand">边学边练</span>
+                <span class="mono">第 1–24 章</span>
+              </div>
+              <h3 class="card-title">章节同步练习</h3>
+              <p class="card-desc">读完一章练一章，马上检验有没有真学会。</p>
+              <div class="card-foot"><span>真题 + 原创题</span><span style="color:var(--brand);">去练习 →</span></div>
+            </a>
+
+            <a href="/exams/" class="card card-link">
+              <div class="card-kicker">
+                <span class="badge badge-brand">上午选择题</span>
+                <span class="mono tabular">{meta.general_count || 686} 题</span>
+              </div>
+              <h3 class="card-title">2023–2026 历年真题</h3>
+              <p class="card-desc">近 11 批考试真题按卷练习，逐题配解析和页码。</p>
+              <div class="card-foot"><span>共 11 套试卷</span><span style="color:var(--brand);">选试卷 →</span></div>
+            </a>
+
+            <a href="/exams/cases/" class="card card-link">
+              <div class="card-kicker">
+                <span class="badge badge-amber">下午问答题</span>
+                <span class="mono tabular">{meta.case_count || 33} 题</span>
+              </div>
+              <h3 class="card-title">下午案例分析</h3>
+              <p class="card-desc">先在网页上写答题要点，再展开参考答案逐条对照。</p>
+              <div class="card-foot"><span>登录后自动存草稿</span><span style="color:var(--brand);">练案例 →</span></div>
+            </a>
+
+            <a href="/exams/calculations/" class="card card-link">
+              <div class="card-kicker">
+                <span class="badge badge-ok">必拿分项</span>
+                <span class="mono tabular">{meta.calc_topic_count || 10} 专题</span>
+              </div>
+              <h3 class="card-title">计算题专题</h3>
+              <p class="card-desc">把挣值、关键路径等常考计算拆成固定解题步骤。</p>
+              <div class="card-foot"><span>附公式与例题</span><span style="color:var(--brand);">学计算 →</span></div>
+            </a>
+
+            <a href="/exams/original/" class="card card-link">
+              <div class="card-kicker">
+                <span class="badge badge-muted">查漏补缺</span>
+                <span class="mono tabular">{meta.original_count || 192} 题</span>
+              </div>
+              <h3 class="card-title">24 章原创练习</h3>
+              <p class="card-desc">每章 8 道易错辨析题，测测是背熟了答案还是真懂了。</p>
+              <div class="card-foot"><span>每题附排除解析</span><span style="color:var(--brand);">去自测 →</span></div>
+            </a>
+
+            <a href="/exams/supplement/" class="card card-link">
+              <div class="card-kicker">
+                <span class="badge badge-err">考前补充</span>
+                <span class="mono tabular">{meta.supplement_count || 28} 考点</span>
+              </div>
+              <h3 class="card-title">超纲新题与课后题</h3>
+              <p class="card-desc">汇总教材外的新法规政策真题，附教材课后题答案核对。</p>
+              <div class="card-foot"><span>附官方原文链接</span><span style="color:var(--brand);">去看看 →</span></div>
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <!-- 24-Chapter Knowledge Map -->
+      <section class="section-block" style="padding-top:0;">
+        <div class="wrap">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title">24 章目录速查</h2>
+              <p class="section-sub">点任意一章，直接做本章练习或看对应笔记</p>
+            </div>
+          </div>
+          <div class="grid-4">
+            {chapters.map((ch) => (
+              <a href={`/learn/?chapter=${ch.code}`} class="card card-link" style="padding:14px 16px;">
+                <span class="mono tabular" style="font-size:12px;font-weight:700;color:var(--brand);">
+                  第 {ch.code} 章
+                </span>
+                <span style="font-size:14.5px;font-weight:600;margin-top:4px;color:var(--ink-primary);">
+                  {ch.title}
+                </span>
+              </a>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <!-- Editorial Blog -->
+      {blogs.length > 0 && (
+        <section class="section-block" style="padding-top:0;">
+          <div class="wrap">
+            <div class="section-head">
+              <div>
+                <h2 class="section-title">博客</h2>
+                <p class="section-sub">网站更新记录与备考经验</p>
+              </div>
+              <a href="/blog/" class="btn btn-secondary btn-sm">全部文章</a>
+            </div>
+            <div class="grid-2">
+              {blogs.map((post) => (
+                <a href={`/blog/${post.slug}/`} class="card card-link">
+                  <div class="card-kicker">
+                    <span class="badge badge-brand">博客</span>
+                    <span class="mono">{post.published_date}</span>
+                  </div>
+                  <h3 class="card-title">{post.title}</h3>
+                  <p class="card-desc">{post.summary}</p>
+                </a>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+      <!-- Open-Source Declaration -->
+      <section class="section-block" style="padding-top:0;">
+        <div class="wrap">
+          <div
+            class="card"
+            style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:16px;padding:20px 22px;"
+          >
+            <div style="display:flex;align-items:flex-start;gap:14px;max-width:680px;">
+              <div
+                style="width:40px;height:40px;border-radius:12px;background:var(--bg-subtle);border:1px solid var(--border-hairline);display:grid;place-items:center;flex-shrink:0;color:var(--ink-primary);"
+                aria-hidden="true"
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
+                </svg>
+              </div>
+              <div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+                  <strong style="font-size:15.5px;color:var(--ink-primary);">本站代码已在 GitHub 开源</strong>
+                  <span class="badge badge-brand" style="font-size:11.5px;">MIT License</span>
+                </div>
+                <p style="margin:0;font-size:13.5px;line-height:1.6;color:var(--ink-muted);">
+                  rkgx.cc 基于 Astro 5 + Preact + Hono + Cloudflare Workers / D1 构建，遵循 MIT 协议完全开源（源码不含受版权保护的教材与真题原稿）。欢迎下载源码、Star、提 Issue 或参与共建。
+                </p>
+              </div>
+            </div>
+            <a
+              href="https://github.com/bluexp/rkgx"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-secondary btn-sm"
+              style="white-space:nowrap;"
+            >
+              查看 GitHub 源码 →
+            </a>
+          </div>
+        </div>
+      </section>
+    </Fragment>
+  )}
 </BaseLayout>
+
+<style>
+  /* ==========================================================================
+     1-Screen Editorial Landing (Guest Home)
+     ========================================================================== */
+  .gh-stage {
+    position: relative;
+    width: 100%;
+    padding-block: clamp(16px, 3.6vh, 40px);
+    overflow: hidden;
+  }
+
+  .gh-stage::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(var(--border-hairline) 1px, transparent 1px);
+    background-size: 24px 24px;
+    mask-image: radial-gradient(ellipse 80% 78% at 62% 45%, #000 35%, transparent 100%);
+    -webkit-mask-image: radial-gradient(ellipse 80% 78% at 62% 45%, #000 35%, transparent 100%);
+    pointer-events: none;
+  }
+
+  .gh-stage::after {
+    content: "";
+    position: absolute;
+    top: -12%;
+    right: 6%;
+    width: min(560px, 55vw);
+    height: min(460px, 55vh);
+    background: radial-gradient(circle, var(--brand-soft) 0%, transparent 70%);
+    opacity: 0.72;
+    pointer-events: none;
+  }
+
+  .gh-wrap {
+    position: relative;
+    z-index: 1;
+  }
+
+  .gh-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+    gap: clamp(28px, 4.2vw, 56px);
+    align-items: center;
+  }
+
+  /* Left Editorial Copy */
+  .gh-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px;
+    padding: 5px 13px;
+    border-radius: var(--radius-pill);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-hairline);
+    box-shadow: var(--shadow-xs);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink-secondary);
+    margin-bottom: clamp(14px, 2.4vh, 22px);
+  }
+
+  .gh-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--brand);
+    box-shadow: 0 0 0 3px var(--brand-soft);
+    flex-shrink: 0;
+  }
+
+  .gh-sep {
+    opacity: 0.45;
+  }
+
+  .gh-oss-link {
+    color: var(--brand);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .gh-title {
+    margin: 0 0 clamp(12px, 2vh, 18px);
+    font-size: clamp(32px, 4vw, 48px);
+    font-weight: 800;
+    line-height: 1.18;
+    letter-spacing: -0.032em;
+    color: var(--ink-primary);
+  }
+
+  .gh-title-accent {
+    display: block;
+    color: var(--brand);
+    margin-top: 2px;
+  }
+
+  .gh-desc {
+    margin: 0 0 clamp(20px, 3vh, 28px);
+    font-size: clamp(14.5px, 1.3vw, 15.5px);
+    line-height: 1.78;
+    color: var(--ink-secondary);
+    max-width: 46ch;
+  }
+
+  .gh-desc strong {
+    color: var(--ink-primary);
+    font-weight: 600;
+  }
+
+  .gh-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .gh-btn-primary {
+    min-height: 44px;
+    padding: 0 22px;
+    background: var(--ink-primary);
+    color: var(--bg-surface);
+    box-shadow: 0 6px 18px rgba(20, 20, 19, 0.14);
+  }
+
+  .gh-btn-primary:hover {
+    background: var(--brand-solid);
+    color: #fff;
+    box-shadow: 0 8px 22px rgba(17, 94, 60, 0.22);
+  }
+
+  .gh-btn-primary:hover .gh-arrow {
+    transform: translateX(3px);
+  }
+
+  .gh-arrow {
+    display: inline-block;
+    transition: transform 0.16s ease;
+  }
+
+  .gh-btn-sec {
+    min-height: 44px;
+    padding: 0 18px;
+  }
+
+  /* Right 2x2 Interactive Bento */
+  .gh-bento {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .gh-tile {
+    display: flex;
+    flex-direction: column;
+    padding: clamp(16px, 2.2vh, 22px) clamp(16px, 1.8vw, 22px);
+    border-radius: 18px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-hairline);
+    box-shadow: var(--shadow-sm);
+    transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+  }
+
+  .gh-tile:hover {
+    border-color: var(--brand);
+    box-shadow: var(--shadow-md);
+    transform: translateY(-2px);
+  }
+
+  .gh-tile-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: clamp(12px, 1.8vh, 18px);
+  }
+
+  .gh-ic {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    display: inline-grid;
+    place-items: center;
+  }
+
+  .gh-ic-brand {
+    background: var(--brand-soft);
+    color: var(--brand);
+  }
+
+  .gh-ic-amber {
+    background: var(--accent-amber-soft);
+    color: var(--accent-amber);
+  }
+
+  .gh-ic-muted {
+    background: var(--bg-subtle);
+    color: var(--ink-secondary);
+  }
+
+  .gh-tile-go {
+    font-size: 15px;
+    color: var(--ink-muted);
+    opacity: 0.55;
+    transition: opacity 0.16s ease, transform 0.16s ease, color 0.16s ease;
+  }
+
+  .gh-tile:hover .gh-tile-go {
+    opacity: 1;
+    color: var(--brand);
+    transform: translate(2px, -2px);
+  }
+
+  .gh-tile-num {
+    font-size: clamp(26px, 2.6vw, 32px);
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+    color: var(--ink-primary);
+  }
+
+  .gh-tile-unit {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-muted);
+    margin-left: 4px;
+  }
+
+  .gh-tile-title {
+    margin-top: 8px;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--ink-primary);
+  }
+
+  .gh-tile-sub {
+    margin-top: 3px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--ink-muted);
+  }
+
+  /* Bottom 4-Step Learning Loop */
+  .gh-flow {
+    margin-top: clamp(22px, 3.8vh, 40px);
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    background: var(--bg-surface);
+    border: 1px solid var(--border-hairline);
+    border-radius: 16px;
+    box-shadow: var(--shadow-xs);
+    overflow: hidden;
+  }
+
+  .gh-step {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: clamp(12px, 1.8vh, 16px) clamp(14px, 1.6vw, 20px);
+    transition: background 0.16s ease;
+  }
+
+  .gh-step + .gh-step::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 14px;
+    bottom: 14px;
+    width: 1px;
+    background: var(--border-hairline);
+  }
+
+  .gh-step:hover {
+    background: var(--bg-subtle);
+  }
+
+  .gh-step-no {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: var(--brand-soft);
+    color: var(--brand);
+    font-size: 12px;
+    font-weight: 800;
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+
+  .gh-step-body {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .gh-step-body strong {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--ink-primary);
+    line-height: 1.3;
+  }
+
+  .gh-step-body span {
+    font-size: 12px;
+    color: var(--ink-muted);
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Short Desktop Viewports (1366x768, 1280x720, etc.) */
+  @media (min-width: 860px) and (max-height: 720px) {
+    .gh-stage {
+      padding-block: 14px;
+    }
+
+    .gh-title {
+      font-size: clamp(28px, 4.4vh, 38px);
+      margin-bottom: 10px;
+    }
+
+    .gh-desc {
+      margin-bottom: 16px;
+      font-size: 14px;
+      line-height: 1.6;
+    }
+
+    .gh-tile {
+      padding: 13px 16px;
+    }
+
+    .gh-tile-top {
+      margin-bottom: 8px;
+    }
+
+    .gh-tile-num {
+      font-size: 24px;
+    }
+
+    .gh-flow {
+      margin-top: 16px;
+    }
+
+    .gh-step {
+      padding: 10px 14px;
+    }
+  }
+
+  /* Tablet & Mobile 1-Screen Adaptation */
+  @media (max-width: 859px) {
+    .gh-stage {
+      padding-block: 14px 12px;
+    }
+
+    .gh-grid {
+      grid-template-columns: 1fr;
+      gap: 18px;
+    }
+
+    .gh-eyebrow {
+      font-size: 11.5px;
+      padding: 4px 10px;
+      margin-bottom: 12px;
+    }
+
+    .gh-title {
+      font-size: clamp(26px, 7vw, 34px);
+      margin-bottom: 10px;
+    }
+
+    .gh-desc {
+      font-size: 13.5px;
+      line-height: 1.62;
+      margin-bottom: 16px;
+    }
+
+    .gh-actions {
+      gap: 8px;
+    }
+
+    .gh-btn-primary,
+    .gh-btn-sec {
+      min-height: 38px;
+      padding: 0 14px;
+      font-size: 13px;
+    }
+
+    .gh-bento {
+      gap: 10px;
+    }
+
+    .gh-tile {
+      padding: 14px;
+      border-radius: 14px;
+    }
+
+    .gh-tile-top {
+      margin-bottom: 8px;
+    }
+
+    .gh-ic {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+    }
+
+    .gh-tile-num {
+      font-size: 22px;
+    }
+
+    .gh-tile-title {
+      margin-top: 4px;
+      font-size: 13.5px;
+    }
+
+    .gh-tile-sub {
+      display: none;
+    }
+
+    .gh-flow {
+      display: none;
+    }
+  }
+
+  @media (max-width: 430px) and (max-height: 680px) {
+    .gh-stage {
+      padding-block: 8px;
+    }
+
+    .gh-title {
+      font-size: 24px;
+      margin-bottom: 8px;
+    }
+
+    .gh-desc {
+      font-size: 12.5px;
+      margin-bottom: 12px;
+    }
+
+    .gh-tile {
+      padding: 11px 12px;
+    }
+
+    .gh-tile-top {
+      margin-bottom: 6px;
+    }
+  }
+</style>
