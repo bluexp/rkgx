@@ -426,39 +426,47 @@ app.post("/v1/auth/wechat/miniapp-login", async (c) => {
     );
   }
 
-  const wxUrl =
-    `https://api.weixin.qq.com/sns/jscode2session` +
-    `?appid=${encodeURIComponent(appId)}` +
-    `&secret=${encodeURIComponent(appSecret)}` +
-    `&js_code=${encodeURIComponent(code)}` +
-    `&grant_type=authorization_code`;
+  try {
+    const wxUrl =
+      `https://api.weixin.qq.com/sns/jscode2session` +
+      `?appid=${encodeURIComponent(appId)}` +
+      `&secret=${encodeURIComponent(appSecret)}` +
+      `&js_code=${encodeURIComponent(code)}` +
+      `&grant_type=authorization_code`;
 
-  const wxRes = await fetch(wxUrl);
-  const wxJson = (await wxRes.json().catch(() => ({}))) as {
-    openid?: string;
-    unionid?: string;
-    errcode?: number;
-    errmsg?: string;
-  };
+    const wxRes = await fetch(wxUrl);
+    const wxJson = (await wxRes.json().catch(() => ({}))) as {
+      openid?: string;
+      unionid?: string;
+      errcode?: number;
+      errmsg?: string;
+    };
 
-  if (!wxJson.openid) {
-    return c.json(
-      {
-        error: "wechat_jscode_failed",
-        message: wxJson.errmsg || "微信登录校验失败，请重试",
-      },
-      401
-    );
+    if (!wxJson.openid) {
+      return c.json(
+        {
+          error: "wechat_jscode_failed",
+          message: wxJson.errmsg || `微信登录校验失败（errcode: ${wxJson.errcode ?? "unknown"}）`,
+        },
+        401
+      );
+    }
+
+    // Store under provider='mp_oauth' with 'miniapp:' openid namespace to stay 100% compatible
+    // with existing D1 wechat_identities CHECK constraint (zero table rebuild / zero downtime).
+    const { user, sessionToken } = await upsertWeChatUserAndCreateSession(c.env.DB_USER, {
+      provider: "mp_oauth",
+      openid: `miniapp:${wxJson.openid}`,
+      unionid: wxJson.unionid || null,
+      userAgent: c.req.header("user-agent") || "WeChatMiniProgram",
+    });
+
+    return c.json({ ok: true, token: sessionToken, user });
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    console.error("[miniapp-login] failed:", detail);
+    return c.json({ error: "miniapp_login_error", message: `登录服务异常：${detail.slice(0, 120)}` }, 500);
   }
-
-  const { user, sessionToken } = await upsertWeChatUserAndCreateSession(c.env.DB_USER, {
-    provider: "miniapp",
-    openid: wxJson.openid,
-    unionid: wxJson.unionid || null,
-    userAgent: c.req.header("user-agent") || "WeChatMiniProgram",
-  });
-
-  return c.json({ ok: true, token: sessionToken, user });
 });
 
 app.post("/v1/auth/logout", async (c) => {
