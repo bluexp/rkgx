@@ -163,14 +163,27 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
 
     <footer class="site-footer">
       <div class="wrap footer-inner">
-        <div>
-          <strong>软考高项自学站 · rkgx.cc</strong>
-          <span style="margin-left:10px;">基于《信息系统项目管理师教程（第 4 版）》整理</span>
+        <div style="display:grid;gap:5px;">
+          <div>
+            <strong>软考高项自学站 · rkgx.cc</strong>
+            <span style="margin-left:10px;">基于《信息系统项目管理师教程（第 4 版）》整理</span>
+          </div>
           {versionLabel && (
-            <div class="mono" style="font-size:12px;margin-top:4px;opacity:0.85;">
+            <div class="mono" style="font-size:12px;opacity:0.85;">
               {versionLabel}
             </div>
           )}
+          <div style="font-size:12.5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span>本项目遵循 MIT 协议开源，欢迎</span>
+            <a
+              href="https://github.com/bluexp/rkgx"
+              target="_blank"
+              rel="noopener noreferrer"
+              style="color:var(--brand);font-weight:600;text-decoration:underline;text-underline-offset:3px;"
+            >
+              前往 GitHub 下载源码（bluexp/rkgx）
+            </a>
+          </div>
         </div>
         <div style="display:flex;gap:16px;flex-wrap:wrap;">
           <a href="/study/">学习笔记</a>
@@ -178,7 +191,6 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
           <a href="/exams/">题库</a>
           <a href="/blog/">博客</a>
           <a href="/leaderboard/">积分榜</a>
-          <a href="https://github.com/bluexp/rkgx" target="_blank" rel="noopener noreferrer">GitHub 开源</a>
         </div>
       </div>
     </footer>
