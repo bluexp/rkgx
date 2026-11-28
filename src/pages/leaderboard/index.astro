@@ -1,5 +1,6 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
+import LucideIcon from "@/components/LucideIcon.astro";
 import { beijingDate } from "@/lib/points";
 
 const dbUser = Astro.locals.runtime.env.DB_USER;
@@ -162,12 +163,12 @@ function avatarColor(index: number) {
             {myRank !== null && (
               <span style="margin-left:10px;color:var(--brand);font-weight:700;">总榜第 {myRank} 名</span>
             )}
-            <span style="margin-left:10px;color:var(--ink-secondary);">
-              🪙 <strong class="tabular" style="color:var(--accent-amber);">{user.gxCoinsBalance} GX 币</strong>
-              <span style="margin:0 6px;opacity:0.5;">·</span>
-              ✦ <strong class="tabular" style="color:var(--brand);">{user.pointsLifetime} 积分</strong>
-              <span style="margin:0 6px;opacity:0.5;">·</span>
-              连签 {user.checkinStreak} 天
+            <span style="margin-left:10px;color:var(--ink-secondary);display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <strong class="tabular ic-inline" style="color:var(--accent-amber);"><LucideIcon name="coins" size={14} /><span>{user.gxCoinsBalance} GX 币</span></strong>
+              <span style="opacity:0.5;">·</span>
+              <strong class="tabular ic-inline" style="color:var(--brand);"><LucideIcon name="sparkles" size={14} /><span>{user.pointsLifetime} 积分</span></strong>
+              <span style="opacity:0.5;">·</span>
+              <span>连签 {user.checkinStreak} 天</span>
             </span>
           </div>
         </div>
@@ -185,7 +186,7 @@ function avatarColor(index: number) {
       <div class="card" style="margin-bottom:22px;border-left:3px solid var(--accent-amber);">
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">
           <div>
-            <h2 style="margin:0;font-size:16.5px;">🔥 今日实时前 5 名（{today}）</h2>
+            <h2 class="ic-inline" style="margin:0;font-size:16.5px;"><LucideIcon name="flame" size={17} style="color:var(--accent-amber);" /><span>今日实时前 5 名（{today}）</span></h2>
             <div style="font-size:12.5px;color:var(--ink-muted);margin-top:2px;">
               次日凌晨 01:00 自动结算，前 5 名每人发放 <strong>1 枚 GX 币</strong>（当日积分需超 500）并发送站内信通知
             </div>
@@ -246,9 +247,9 @@ function avatarColor(index: number) {
               }`}
             >
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-                <span style={`font-size:13px;font-weight:700;color:${accent};`}>{medal}</span>
-                <span class="tabular" style="font-size:16px;font-weight:800;color:var(--brand);">
-                  ✦ {item.points_lifetime} 分
+                <span class="ic-inline" style={`font-size:13px;font-weight:700;color:${accent};`}><LucideIcon name="trophy" size={15} /><span>第 {idx + 1} 名</span></span>
+                <span class="tabular ic-inline" style="font-size:16px;font-weight:800;color:var(--brand);">
+                  <LucideIcon name="sparkles" size={14} /><span>{item.points_lifetime} 分</span>
                 </span>
               </div>
               <div style="display:flex;align-items:center;gap:10px;">
@@ -337,11 +338,11 @@ function avatarColor(index: number) {
                     </td>
                     {isLoggedIn && (
                       <td class="tabular" style="text-align:right;white-space:nowrap;">
-                        <strong style="color:var(--accent-amber);">🪙 {item.gx_coins_balance}</strong>
+                        <strong class="ic-inline" style="color:var(--accent-amber);"><LucideIcon name="coins" size={14} /><span>{item.gx_coins_balance}</span></strong>
                       </td>
                     )}
                     <td class="tabular" style="text-align:right;white-space:nowrap;">
-                      <strong style="font-size:15px;color:var(--brand);">✦ {item.points_lifetime}</strong>
+                      <strong class="ic-inline" style="font-size:15px;color:var(--brand);"><LucideIcon name="sparkles" size={14} /><span>{item.points_lifetime}</span></strong>
                     </td>
                   </tr>
                 );

@@ -1,4 +1,5 @@
 import { useState } from "preact/hooks";
+import Icon from "./Icon";
 
 interface Props {
   initialLoginId: string;
@@ -49,12 +50,23 @@ export default function AccountCredentialsForm({ initialLoginId, defaultOpen = f
 
   return (
     <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border-hairline);">
-      <button type="button" class="btn btn-ghost btn-sm" style="padding-left:0;" onClick={() => setOpen((v) => !v)}>
-        {open
-          ? "▲ 收起密码设置"
-          : initialLoginId
-          ? `🔑 登录账号：${initialLoginId}（修改）`
-          : "🔑 设置账号密码（方便在电脑上直接登录）"}
+      <button type="button" class="btn btn-ghost btn-sm ic-inline" style="padding-left:0;" onClick={() => setOpen((v) => !v)}>
+        {open ? (
+          <>
+            <Icon name="chevron-up" size={15} />
+            <span>收起密码设置</span>
+          </>
+        ) : initialLoginId ? (
+          <>
+            <Icon name="key" size={14} />
+            <span>登录账号：{initialLoginId}（修改）</span>
+          </>
+        ) : (
+          <>
+            <Icon name="key" size={14} />
+            <span>设置账号密码（方便在电脑上直接登录）</span>
+          </>
+        )}
       </button>
 
       {open && (

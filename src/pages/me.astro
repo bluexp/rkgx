@@ -1,5 +1,6 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
+import LucideIcon from "@/components/LucideIcon.astro";
 import AccountCredentialsForm from "@/components/AccountCredentialsForm";
 import BookmarksPanel from "@/components/BookmarksPanel";
 import ProfileEditor from "@/components/ProfileEditor";
@@ -80,8 +81,8 @@ const openReset = Astro.url.searchParams.get("reset") === "1";
             <h1 class="serif" style="margin:0;font-size:22px;">{user.nickname}</h1>
             <div style="font-size:13px;color:var(--ink-muted);margin-top:3px;">
               目标考期：{user.targetExam} · 每日目标 {user.dailyGoal} 题 ·{" "}
-              <strong style="color:var(--accent-amber);">🪙 {user.gxCoinsBalance} GX 币</strong> ·{" "}
-              <strong style="color:var(--brand);">✦ {user.pointsBalance} 积分</strong>
+              <strong class="ic-inline" style="color:var(--accent-amber);"><LucideIcon name="coins" size={14} /><span>{user.gxCoinsBalance} GX 币</span></strong> ·{" "}
+              <strong class="ic-inline" style="color:var(--brand);"><LucideIcon name="sparkles" size={14} /><span>{user.pointsBalance} 积分</span></strong>
             </div>
           </div>
         </div>

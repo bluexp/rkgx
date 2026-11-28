@@ -1,5 +1,6 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
+import LucideIcon from "@/components/LucideIcon.astro";
 import { formatVersionLabel, getCachedChapters, getCachedSiteMeta } from "@/lib/cache";
 import { beijingDate } from "@/lib/points";
 
@@ -132,7 +133,7 @@ const rankBadgeText =
   todayRankNo === null
     ? ""
     : isTop5Qualified
-    ? `🔥 今日榜第 ${todayRankNo} 名（明日 01:00 预计 +1 GX 币）`
+    ? `今日榜第 ${todayRankNo} 名（明日 01:00 预计 +1 GX 币）`
     : todayRankNo <= 5
     ? `今日榜第 ${todayRankNo} 名（当日超 500 分可领 GX 币）`
     : `今日榜第 ${todayRankNo} 名`;
@@ -193,7 +194,7 @@ const totalQuestions =
                 style="padding:14px 16px;border-radius:14px;background:var(--accent-amber-soft);border:1px solid rgba(229,147,92,0.3);display:block;transition:transform 0.14s;"
               >
                 <div style="font-size:12px;color:var(--accent-amber);font-weight:600;display:flex;align-items:center;justify-content:space-between;">
-                  <span>🪙 GX 币</span>
+                  <span class="ic-inline"><LucideIcon name="coins" size={14} /><span>GX 币</span></span>
                   <span style="font-size:11px;opacity:0.85;">去购物 →</span>
                 </div>
                 <div class="tabular" style="font-size:28px;font-weight:800;color:var(--accent-amber);line-height:1.2;margin-top:4px;">
@@ -209,7 +210,7 @@ const totalQuestions =
                 style="padding:14px 16px;border-radius:14px;background:var(--brand-soft);border:1px solid var(--brand-ring);display:block;transition:transform 0.14s;"
               >
                 <div style="font-size:12px;color:var(--brand);font-weight:600;display:flex;align-items:center;justify-content:space-between;">
-                  <span>✦ 学习积分</span>
+                  <span class="ic-inline"><LucideIcon name="sparkles" size={14} /><span>学习积分</span></span>
                   <span style="font-size:11px;opacity:0.85;">积分榜 →</span>
                 </div>
                 <div class="tabular" style="font-size:28px;font-weight:800;color:var(--brand);line-height:1.2;margin-top:4px;">

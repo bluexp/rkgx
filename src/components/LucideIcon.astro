@@ -1,0 +1,28 @@
+---
+import { getLucideInnerHtml, type LucideName } from "./Icon";
+
+interface Props {
+  name: LucideName;
+  size?: number;
+  strokeWidth?: number;
+  style?: string;
+}
+
+const { name, size = 16, strokeWidth = 1.85, style } = Astro.props;
+const inner = getLucideInnerHtml(name);
+---
+
+<svg
+  width={size}
+  height={size}
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width={strokeWidth}
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  class="ui-ic"
+  style={style}
+  aria-hidden="true"
+  set:html={inner}
+/>

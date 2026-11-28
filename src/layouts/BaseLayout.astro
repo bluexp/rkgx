@@ -1,6 +1,7 @@
 ---
 import "@/styles/design-system.css";
 import SearchModal from "@/components/SearchModal";
+import LucideIcon from "@/components/LucideIcon.astro";
 import { getCachedVersionLabel } from "@/lib/cache";
 
 interface Props {
@@ -61,6 +62,7 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
     <meta name="description" content={description} />
     <meta name="theme-color" content="#faf9f5" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>{fullTitle}</title>
     <script is:inline>
       (function () {
@@ -73,7 +75,7 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
     <header class="site-header">
       <div class="wrap topbar">
         <a class="brand" href="/">
-          <span class="brand-mark" aria-hidden="true">高</span>
+          <span class="brand-mark" aria-hidden="true">GX</span>
           <span class="brand-title">
             <span>软考高项</span>
             <span class="brand-sub mono">rkgx.cc</span>
@@ -99,10 +101,7 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
             aria-label="切换浅色或深色主题"
             title="切换深浅主题"
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="12" cy="12" r="4"></circle>
-              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
-            </svg>
+            <LucideIcon name="sun" size={16} />
           </button>
           {user ? (
             <>
@@ -118,10 +117,7 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
                 aria-label="消息与提问"
                 style={unreadInboxCount > 0 ? "border-color:var(--brand);color:var(--brand);font-weight:700;" : ""}
               >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <rect x="2" y="4" width="20" height="16" rx="2"></rect>
-                  <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
-                </svg>
+                <LucideIcon name="mail" size={16} />
                 {unreadInboxCount > 0 && (
                   <span
                     class="tabular"
@@ -137,7 +133,13 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
                 title="GX 币与学习积分"
                 style="background:var(--accent-amber-soft);color:var(--accent-amber);border-color:rgba(161,92,7,0.22);font-weight:700;"
               >
-                <span class="tabular">🪙 {user.gxCoinsBalance} GX · ✦ {user.pointsBalance}</span>
+                <span class="tabular ic-inline">
+                  <LucideIcon name="coins" size={14} />
+                  <span>{user.gxCoinsBalance} GX</span>
+                  <span style="opacity:0.45;">·</span>
+                  <LucideIcon name="sparkles" size={14} style="color:var(--brand);" />
+                  <span style="color:var(--brand);">{user.pointsBalance}</span>
+                </span>
               </a>
               <a href="/me/" class="icon-btn" title="个人中心">
                 <span style="width:20px;height:20px;border-radius:999px;background:var(--brand-solid);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700;">
@@ -195,34 +197,22 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
       </div>
     </footer>
 
-    <!-- Mobile 4-Tab Bar (WeChat In-App Browser Native Feel) -->
+    <!-- Mobile 4-Tab Bar (Lucide Duotone Icons) -->
     <nav class="mobile-tabbar" aria-label="移动主导航">
       <a class:list={["tab-item", { active: activeNav === "home" || activeNav === "study" || activeNav === "notes" }]} href="/">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
-          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
-        </svg>
+        <LucideIcon name="book-open" size={20} />
         <span>学习</span>
       </a>
       <a class:list={["tab-item", { active: activeNav === "exams" }]} href="/exams/">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M9 11l3 3L22 4"></path>
-          <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
-        </svg>
+        <LucideIcon name="clipboard-check" size={20} />
         <span>题库</span>
       </a>
       <a class:list={["tab-item", { active: activeNav === "review" }]} href="/review/">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polyline points="23 4 23 10 17 10"></polyline>
-          <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-        </svg>
+        <LucideIcon name="history" size={20} />
         <span>复习</span>
       </a>
       <a class:list={["tab-item", { active: activeNav === "me" }]} href={user ? "/me/" : "/login/"}>
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
-          <circle cx="12" cy="7" r="4"></circle>
-        </svg>
+        <LucideIcon name="user" size={20} />
         <span>{user ? "我的" : "登录"}</span>
       </a>
     </nav>

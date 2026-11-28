@@ -1,4 +1,6 @@
 ---
+import LucideIcon from "./LucideIcon.astro";
+
 interface Props {
   nextUrl: string;
   title?: string;
@@ -22,7 +24,12 @@ const loginHref = `/login/?next=${encodeURIComponent(nextUrl)}`;
   class="card"
   style="margin-top:20px;padding:32px 24px;text-align:center;background:var(--bg-subtle);border:1px dashed var(--border-strong);"
 >
-  <div style="font-size:28px;line-height:1;margin-bottom:10px;" aria-hidden="true">🔒</div>
+  <div
+    style="width:48px;height:48px;border-radius:14px;background:var(--brand-soft);color:var(--brand);display:inline-grid;place-items:center;margin-bottom:12px;"
+    aria-hidden="true"
+  >
+    <LucideIcon name="lock" size={22} />
+  </div>
   <h2 class="serif" style="margin:0 0 8px;font-size:20px;color:var(--ink-primary);">{title}</h2>
   <p style="margin:0 auto 20px;max-width:460px;font-size:13.5px;line-height:1.7;color:var(--ink-secondary);">
     {desc}

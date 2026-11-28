@@ -1,4 +1,5 @@
 import { useState } from "preact/hooks";
+import Icon from "./Icon";
 
 interface Props {
   initialNickname: string;
@@ -79,8 +80,18 @@ export default function ProfileEditor({
   return (
     <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border-hairline);">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-        <button type="button" class="btn btn-ghost btn-sm" style="padding-left:0;" onClick={() => setOpen((v) => !v)}>
-          {open ? "▲ 收起设置" : "✎ 修改昵称与备考计划"}
+        <button type="button" class="btn btn-ghost btn-sm ic-inline" style="padding-left:0;" onClick={() => setOpen((v) => !v)}>
+          {open ? (
+            <>
+              <Icon name="chevron-up" size={15} />
+              <span>收起设置</span>
+            </>
+          ) : (
+            <>
+              <Icon name="edit" size={14} />
+              <span>修改昵称与备考计划</span>
+            </>
+          )}
         </button>
         {remainingBonus > 0 && (
           <span class="badge badge-brand" style="font-size:11.5px;">
