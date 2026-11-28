@@ -943,7 +943,7 @@ export default function AdminConsole() {
           <div class="card" style="display:grid;gap:14px;">
             <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">
               <div>
-                <h2 style="margin:0;font-size:17px;">🪙 GX 币自动发放（次日 01:00 前 5 名 +1 GX 币，当日积分需超 500）</h2>
+                <h2 style="margin:0;font-size:17px;">GX 币自动发放（次日 01:00 前 5 名 +1 GX 币，当日积分需超 500）</h2>
                 <div style="font-size:12.5px;color:var(--ink-muted);margin-top:3px;">
                   次日凌晨 01:00（北京时间）自动结算前一日积分前 5 名（且当日积分 &gt; 500），幂等防重发并发送站内信通知；当前全站流通{" "}
                   <strong>{stats.total_gx_coins_balance ?? 0}</strong> 枚 / 累计发放{" "}
@@ -1651,7 +1651,7 @@ export default function AdminConsole() {
                       </td>
                       <td class="tabular" style="white-space:nowrap;">
                         <div>
-                          <strong style="color:var(--accent-amber);">🪙 {u.gx_coins_balance ?? 0} GX</strong>
+                          <strong style="color:var(--accent-amber);">{u.gx_coins_balance ?? 0} GX</strong>
                         </div>
                         <div style="font-size:11.5px;color:var(--ink-muted);margin-top:2px;">
                           ✦ {u.points_balance} ({u.points_lifetime})
@@ -1775,9 +1775,9 @@ export default function AdminConsole() {
                   const mode = r.pay_mode || "gx";
                   const priceLabel =
                     mode === "gx"
-                      ? `🪙 ${r.gx_coins_cost ?? 1} GX 币`
+                      ? `${r.gx_coins_cost ?? 1} GX 币`
                       : mode === "both"
-                      ? `🪙 ${r.gx_coins_cost ?? 1} GX + ${r.points_cost} 分`
+                      ? `${r.gx_coins_cost ?? 1} GX + ${r.points_cost} 分`
                       : `${r.points_cost} 积分`;
                   return (
                     <tr key={r.id}>

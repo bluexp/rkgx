@@ -335,7 +335,7 @@ export default function RewardsStore(props: Props) {
           style="padding:12px 16px;border-radius:12px;background:var(--accent-amber-soft);border:1px solid rgba(161,77,28,0.18);margin-bottom:14px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;"
         >
           <div style="font-size:13.5px;color:var(--ink-primary);">
-            <strong>🪙 GX 币自动发放：</strong>次日凌晨 <strong>01:00</strong> 自动结算，前 5 名每人发放 <strong>1 枚 GX 币</strong>（当日积分需超 500）并发送站内信通知，直接用于下方商城购物。
+            <strong>GX 币自动发放：</strong>次日凌晨 <strong>01:00</strong> 自动结算，前 5 名每人发放 <strong>1 枚 GX 币</strong>（当日积分需超 500）并发送站内信通知，直接用于下方商城购物。
           </div>
           <a href="/leaderboard/" style="font-size:13px;font-weight:700;color:var(--accent-amber);white-space:nowrap;">
             去冲每日 Top 5 →
@@ -482,7 +482,7 @@ export default function RewardsStore(props: Props) {
                         {gx > 0 && (
                           <>
                             <strong class="tabular" style="font-size:20px;color:var(--accent-amber);">
-                              🪙 {gx}
+                              {gx} GX
                             </strong>
                             <span style="font-size:12px;margin-left:3px;font-weight:600;color:var(--accent-amber);">GX 币</span>
                           </>
