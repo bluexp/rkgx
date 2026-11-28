@@ -1,0 +1,157 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+
+const db = Astro.locals.runtime.env.DB_CONTENT;
+const user = Astro.locals.user;
+const isGuest = !user;
+const EXAM_FREE_LIMIT = 3;
+const topicsRes = await db
+  .prepare("SELECT * FROM calculation_topics ORDER BY sort_order")
+  .all<{
+    id: string;
+    sort_order: number;
+    title: string;
+    pages_json: string;
+    recognition: string;
+    formulas_json: string;
+    steps_json: string;
+    concept: string;
+    example: string;
+    pitfalls: string;
+    check_json: string;
+    question_ids_json: string;
+  }>();
+const topics = topicsRes.results || [];
+---
+
+<BaseLayout title="计算题专题" activeNav="exams">
+  <section class="wrap section-block">
+    <div class="section-head">
+      <div>
+        <h1 class="serif" style="margin:0;font-size:28px;">计算题 10 大专题</h1>
+        <p class="section-sub">把常考计算题拆成「怎么认题 → 用什么公式 → 分几步算 → 常见坑」</p>
+      </div>
+      <a href="/exams/" class="btn btn-secondary btn-sm">← 返回题库</a>
+    </div>
+
+    {isGuest && (
+      <div class="guest-preview-bar">
+        <span>未登录仅可免费试看前 {EXAM_FREE_LIMIT} 个计算专题，其余专题已置灰，微信免费登录后即可全部解锁。</span>
+        <a href="/login/?next=/exams/calculations/" class="btn btn-primary btn-sm">免费登录解锁 →</a>
+      </div>
+    )}
+
+    <div class="filter-bar">
+      {topics.map((t, idx) => {
+        const locked = isGuest && idx >= EXAM_FREE_LIMIT;
+        return (
+          <a
+            href={locked ? "/login/?next=/exams/calculations/" : `#topic-${t.id}`}
+            class:list={["pill-link", { "toc-locked": locked }]}
+          >
+            {t.sort_order}. {t.title}{locked ? " 🔒" : ""}
+          </a>
+        );
+      })}
+    </div>
+
+    <div style="display:grid;gap:22px;">
+      {topics.map((t, idx) => {
+        const locked = isGuest && idx >= EXAM_FREE_LIMIT;
+        const pages = JSON.parse(t.pages_json || "[]") as number[];
+        const formulas = JSON.parse(t.formulas_json || "[]") as string[];
+        const steps = JSON.parse(t.steps_json || "[]") as string[];
+        const check = JSON.parse(t.check_json || "{}") as { question?: string; answer?: string };
+        const qids = JSON.parse(t.question_ids_json || "[]") as string[];
+
+        if (locked) {
+          return (
+            <a
+              id={`topic-${t.id}`}
+              href="/login/?next=/exams/calculations/"
+              class="card card-link card-locked"
+              style="padding:22px 26px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;"
+            >
+              <div>
+                <h2 class="serif card-title" style="margin:0;font-size:19px;">
+                  <span class="mono" style="margin-right:8px;">{String(t.sort_order).padStart(2, "0")}</span>
+                  {t.title}
+                </h2>
+                <p class="card-desc" style="margin:6px 0 0;font-size:13px;">
+                  {t.recognition.slice(0, 72)}{t.recognition.length > 72 ? "…" : ""}
+                </p>
+              </div>
+              <span class="badge badge-muted">🔒 登录后查看完整公式与例题</span>
+            </a>
+          );
+        }
+
+        return (
+          <article id={`topic-${t.id}`} class="card" style="padding:26px;">
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;">
+              <h2 class="serif" style="margin:0;font-size:21px;">
+                <span class="mono" style="color:var(--brand);margin-right:8px;">{String(t.sort_order).padStart(2, "0")}</span>
+                {t.title}
+              </h2>
+              {pages.length > 0 && (
+                <span class="badge badge-amber mono tabular">
+                  教材 P.{pages.join(" / ")}
+                </span>
+              )}
+            </div>
+
+            <div style="display:grid;gap:14px;font-size:14.5px;line-height:1.78;">
+              <div>
+                <strong style="color:var(--brand);">怎么认题：</strong>
+                <span>{t.recognition}</span>
+              </div>
+
+              <div style="padding:14px 16px;border-radius:12px;background:var(--bg-subtle);border-left:3px solid var(--brand);">
+                <div style="font-weight:700;font-size:13.5px;color:var(--brand);margin-bottom:6px;">常用公式</div>
+                <ul style="margin:0;padding-left:18px;">
+                  {formulas.map((f) => <li class="mono" style="font-size:13.5px;margin-bottom:4px;">{f}</li>)}
+                </ul>
+              </div>
+
+              <div class="grid-2">
+                <div style="padding:14px 16px;border-radius:12px;background:var(--bg-canvas);border:1px solid var(--border-hairline);">
+                  <div style="font-weight:700;font-size:13.5px;margin-bottom:6px;">解题步骤</div>
+                  <ol style="margin:0;padding-left:18px;">
+                    {steps.map((s) => <li style="margin-bottom:4px;">{s}</li>)}
+                  </ol>
+                </div>
+                <div style="padding:14px 16px;border-radius:12px;background:var(--err-soft);border:1px solid rgba(190,18,60,0.16);">
+                  <div style="font-weight:700;font-size:13.5px;color:var(--err);margin-bottom:6px;">容易踩的坑</div>
+                  <p style="margin:0;">{t.pitfalls}</p>
+                </div>
+              </div>
+
+              <div>
+                <strong>例题：</strong>
+                <span>{t.example}</span>
+              </div>
+
+              {check.question && (
+                <details style="padding:12px 16px;border-radius:10px;background:var(--ok-soft);border:1px solid rgba(13,122,95,0.2);">
+                  <summary style="cursor:pointer;font-weight:700;color:var(--ok);">
+                    小测一下：{check.question}
+                  </summary>
+                  <p style="margin:8px 0 0;">{check.answer}</p>
+                </details>
+              )}
+
+              {qids.length > 0 && (
+                <div style="padding-top:12px;border-top:1px solid var(--border-hairline);display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                  <span style="font-size:13px;font-weight:600;color:var(--ink-muted);">配套真题练习：</span>
+                  {qids.map((id, idx) => (
+                    <a href={`/exams/questions/${id}/`} class="badge badge-brand">练习题 {idx + 1} →</a>
+                  ))}
+                </div>
+              )}
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  </section>
+</BaseLayout>

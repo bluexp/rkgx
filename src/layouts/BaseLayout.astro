@@ -1,0 +1,230 @@
+---
+import "@/styles/design-system.css";
+import SearchModal from "@/components/SearchModal";
+import { getCachedVersionLabel } from "@/lib/cache";
+
+interface Props {
+  title: string;
+  description?: string;
+  activeNav?: "home" | "study" | "notes" | "exams" | "review" | "blog" | "leaderboard" | "rewards" | "me";
+  versionLabel?: string;
+}
+
+const {
+  title,
+  description = "软考高级信息系统项目管理师（高项）免费自学站：学习笔记、教材改写版、历年真题、案例分析与错题复习。",
+  activeNav = "home",
+  versionLabel: passedVersionLabel,
+} = Astro.props;
+
+const user = Astro.locals.user;
+const fullTitle = title.includes("rkgx.cc") ? title : `${title} · 软考高项 rkgx.cc`;
+const loginHref = Astro.url.pathname.startsWith("/login")
+  ? "/login/"
+  : `/login/?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`;
+
+const versionLabel =
+  passedVersionLabel !== undefined
+    ? passedVersionLabel
+    : await getCachedVersionLabel(
+        Astro.locals.runtime?.env?.DB_CONTENT,
+        Astro.locals.runtime?.env?.CONTENT_VERSION || ""
+      );
+
+let unreadInboxCount = 0;
+if (user && Astro.locals.runtime?.env?.DB_USER) {
+  try {
+    const row = await Astro.locals.runtime.env.DB_USER.prepare(
+      `SELECT
+        (SELECT count(*) FROM site_messages m
+         WHERE m.is_published = 1
+           AND (m.recipient_user_id IS NULL OR m.recipient_user_id = ?)
+           AND NOT EXISTS (
+             SELECT 1 FROM site_message_reads r WHERE r.message_id = m.id AND r.user_id = ?
+           ))
+        +
+        (SELECT count(*) FROM support_tickets t
+         WHERE t.user_id = ? AND t.unread_by_user = 1) AS cnt`
+    )
+      .bind(user.id, user.id, user.id)
+      .first<{ cnt: number }>();
+    unreadInboxCount = row?.cnt ?? 0;
+  } catch {}
+}
+---
+
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#faf9f5" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>{fullTitle}</title>
+    <script is:inline>
+      (function () {
+        const saved = localStorage.getItem("rkgx_theme");
+        if (saved === "dark") document.documentElement.setAttribute("data-theme", "dark");
+      })();
+    </script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="wrap topbar">
+        <a class="brand" href="/">
+          <span class="brand-mark" aria-hidden="true">高</span>
+          <span class="brand-title">
+            <span>软考高项</span>
+            <span class="brand-sub mono">rkgx.cc</span>
+          </span>
+        </a>
+
+        <nav class="desktop-nav" aria-label="主导航">
+          <a class:list={["nav-link", { active: activeNav === "home" }]} href="/">首页</a>
+          <a class:list={["nav-link", { active: activeNav === "study" }]} href="/study/">学习笔记</a>
+          <a class:list={["nav-link", { active: activeNav === "notes" }]} href="/notes/">教材改写版</a>
+          <a class:list={["nav-link", { active: activeNav === "exams" }]} href="/exams/">题库</a>
+          <a class:list={["nav-link", { active: activeNav === "review" }]} href="/review/">错题复习</a>
+          <a class:list={["nav-link", { active: activeNav === "blog" }]} href="/blog/">博客</a>
+          <a class:list={["nav-link", { active: activeNav === "leaderboard" }]} href="/leaderboard/">积分榜</a>
+        </nav>
+
+        <div class="header-actions">
+          <SearchModal client:idle />
+          <button
+            type="button"
+            class="icon-btn"
+            id="theme-toggle"
+            aria-label="切换浅色或深色主题"
+            title="切换深浅主题"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+            </svg>
+          </button>
+          {user ? (
+            <>
+              {user.role === "admin" && (
+                <a href="/admin/" class="icon-btn" style="background:var(--brand-soft);color:var(--brand);font-weight:700;">
+                  管理后台
+                </a>
+              )}
+              <a
+                href="/messages/"
+                class="icon-btn"
+                title="消息与提问"
+                aria-label="消息与提问"
+                style={unreadInboxCount > 0 ? "border-color:var(--brand);color:var(--brand);font-weight:700;" : ""}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="2" y="4" width="20" height="16" rx="2"></rect>
+                  <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
+                </svg>
+                {unreadInboxCount > 0 && (
+                  <span
+                    class="tabular"
+                    style="min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--err);color:#fff;font-size:11px;font-weight:700;display:inline-grid;place-items:center;"
+                  >
+                    {unreadInboxCount}
+                  </span>
+                )}
+              </a>
+              <a
+                href="/rewards/"
+                class="icon-btn"
+                title="GX 币与学习积分"
+                style="background:var(--accent-amber-soft);color:var(--accent-amber);border-color:rgba(161,92,7,0.22);font-weight:700;"
+              >
+                <span class="tabular">🪙 {user.gxCoinsBalance} GX · ✦ {user.pointsBalance}</span>
+              </a>
+              <a href="/me/" class="icon-btn" title="个人中心">
+                <span style="width:20px;height:20px;border-radius:999px;background:var(--brand-solid);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700;">
+                  {user.nickname.slice(0, 1)}
+                </span>
+                <span style="max-width:78px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                  {user.nickname}
+                </span>
+              </a>
+            </>
+          ) : (
+            <a href={loginHref} class="btn btn-wechat btn-sm">
+              微信登录
+            </a>
+          )}
+        </div>
+      </div>
+    </header>
+
+    <main style="flex:1;">
+      <slot />
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap footer-inner">
+        <div>
+          <strong>软考高项自学站 · rkgx.cc</strong>
+          <span style="margin-left:10px;">基于《信息系统项目管理师教程（第 4 版）》整理</span>
+          {versionLabel && (
+            <div class="mono" style="font-size:12px;margin-top:4px;opacity:0.85;">
+              {versionLabel}
+            </div>
+          )}
+        </div>
+        <div style="display:flex;gap:16px;">
+          <a href="/study/">学习笔记</a>
+          <a href="/notes/">教材改写版</a>
+          <a href="/exams/">题库</a>
+          <a href="/blog/">博客</a>
+          <a href="/leaderboard/">积分榜</a>
+        </div>
+      </div>
+    </footer>
+
+    <!-- Mobile 4-Tab Bar (WeChat In-App Browser Native Feel) -->
+    <nav class="mobile-tabbar" aria-label="移动主导航">
+      <a class:list={["tab-item", { active: activeNav === "home" || activeNav === "study" || activeNav === "notes" }]} href="/">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+        </svg>
+        <span>学习</span>
+      </a>
+      <a class:list={["tab-item", { active: activeNav === "exams" }]} href="/exams/">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M9 11l3 3L22 4"></path>
+          <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+        </svg>
+        <span>题库</span>
+      </a>
+      <a class:list={["tab-item", { active: activeNav === "review" }]} href="/review/">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="23 4 23 10 17 10"></polyline>
+          <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+        </svg>
+        <span>复习</span>
+      </a>
+      <a class:list={["tab-item", { active: activeNav === "me" }]} href={user ? "/me/" : "/login/"}>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+          <circle cx="12" cy="7" r="4"></circle>
+        </svg>
+        <span>{user ? "我的" : "登录"}</span>
+      </a>
+    </nav>
+
+    <script is:inline>
+      document.getElementById("theme-toggle")?.addEventListener("click", () => {
+        const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+        if (isDark) {
+          document.documentElement.removeAttribute("data-theme");
+          localStorage.setItem("rkgx_theme", "light");
+        } else {
+          document.documentElement.setAttribute("data-theme", "dark");
+          localStorage.setItem("rkgx_theme", "dark");
+        }
+      });
+    </script>
+  </body>
+</html>

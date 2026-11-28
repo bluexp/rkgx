@@ -1,0 +1,216 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import BookmarkButton from "@/components/BookmarkButton";
+import CompleteArticleButton from "@/components/CompleteArticleButton";
+import ArticleMetaBar from "@/components/ArticleMetaBar";
+import GuestUnlockGate from "@/components/GuestUnlockGate.astro";
+
+const db = Astro.locals.runtime.env.DB_CONTENT;
+const dbUser = Astro.locals.runtime.env.DB_USER;
+const user = Astro.locals.user;
+const rawSlug = Astro.params.slug || "";
+const num = Number.parseInt(rawSlug, 10);
+
+const article = await db
+  .prepare("SELECT * FROM articles WHERE series = 'study' AND (slug = ? OR number = ?) LIMIT 1")
+  .bind(rawSlug, Number.isNaN(num) ? -1 : num)
+  .first<{
+    id: string;
+    number: number;
+    slug: string;
+    title: string;
+    subject: string;
+    summary: string;
+    chapter_code: string;
+    chapter_path: string;
+    reading_time: string;
+    version: string;
+    published_url: string;
+    body_html: string;
+    practice_question: string;
+    practice_answer: string;
+    textbook_ref: string;
+  }>();
+
+if (!article) {
+  return new Response(null, { status: 404 });
+}
+
+if (!article.body_html && article.published_url) {
+  return Astro.redirect(article.published_url);
+}
+
+const [siblingsRes, prevNextRes] = await Promise.all([
+  db
+    .prepare("SELECT slug, number, subject, chapter_path FROM articles WHERE series = 'study' AND chapter_code = ? ORDER BY number")
+    .bind(article.chapter_code)
+    .all<{ slug: string; number: number; subject: string; chapter_path: string }>(),
+  db
+    .prepare(
+      `SELECT slug, number, subject FROM articles
+       WHERE series = 'study' AND number IN (?, ?) ORDER BY number`
+    )
+    .bind(article.number - 1, article.number + 1)
+    .all<{ slug: string; number: number; subject: string }>(),
+]);
+
+const siblings = siblingsRes.results || [];
+const prev = (prevNextRes.results || []).find((x) => x.number < article.number);
+const next = (prevNextRes.results || []).find((x) => x.number > article.number);
+const [readDoneRow, bookmarkedRow, viewStatRow] = await Promise.all([
+  user
+    ? dbUser
+        .prepare("SELECT id FROM point_ledger WHERE user_id = ? AND event_key = ? LIMIT 1")
+        .bind(user.id, `read:${article.id}`)
+        .first()
+    : Promise.resolve(null),
+  user
+    ? dbUser
+        .prepare("SELECT 1 FROM bookmarks WHERE user_id = ? AND entity_type = 'article' AND entity_id = ? LIMIT 1")
+        .bind(user.id, article.id)
+        .first()
+    : Promise.resolve(null),
+  dbUser
+    .prepare("SELECT view_count FROM article_stats WHERE article_id = ? LIMIT 1")
+    .bind(article.id)
+    .first<{ view_count: number }>()
+    .catch(() => null),
+]);
+const readDone = Boolean(readDoneRow);
+const isBookmarked = Boolean(bookmarkedRow);
+const initialViews = viewStatRow?.view_count ?? 0;
+const isGuestLocked = !user && article.number > 5;
+---
+
+<BaseLayout title={`${article.subject} · 学习笔记(${article.number})`} description={article.summary} activeNav="study">
+  <div class="wrap reading-layout">
+    <aside class="sidebar-toc">
+      <div style="font-size:12px;font-weight:700;color:var(--ink-muted);text-transform:uppercase;letter-spacing:0.05em;margin-bottom:10px;">
+        第 {article.chapter_code} 章笔记
+      </div>
+      <ul class="toc-list" style="border-left:none;padding-left:0;">
+        {siblings.map((s) => {
+          const sLocked = !user && s.number > 5;
+          return (
+            <li>
+              <a
+                href={sLocked ? `/login/?next=${encodeURIComponent(`/study/${s.slug}/`)}` : `/study/${s.slug}/`}
+                class:list={[{ active: s.number === article.number, "toc-locked": sLocked }]}
+              >
+                <span class="mono" style="margin-right:6px;opacity:0.7;">{String(s.number).padStart(2, "0")}</span>
+                {s.chapter_path.split(" → ").pop() || s.subject}
+                {sLocked && <span style="margin-left:4px;font-size:11px;">🔒</span>}
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+      <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-hairline);display:grid;gap:8px;">
+        <a href={`/learn/?chapter=${article.chapter_code}`} class="btn btn-primary btn-sm">练本章习题 →</a>
+        <a href="/study/" class="btn btn-ghost btn-sm">← 全部章节</a>
+      </div>
+    </aside>
+
+    <article class="article-paper">
+      <div class="article-breadcrumb">
+        <a href="/study/">学习笔记</a>
+        <span>/</span>
+        <span>{article.chapter_path}</span>
+      </div>
+
+      <h1 class="article-h1">{article.title}</h1>
+
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:18px;">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <span class="badge badge-brand mono">第 {article.number} 篇</span>
+          {article.reading_time && <span class="badge badge-muted">约 {article.reading_time}</span>}
+          {article.published_url && (
+            <a href={article.published_url} target="_blank" rel="noopener noreferrer" class="badge badge-ok">
+              公众号原文 ↗
+            </a>
+          )}
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <ArticleMetaBar
+            client:load
+            articleId={article.id}
+            series="study"
+            articleTitle={article.subject || article.title}
+            initialViews={initialViews}
+            isLoggedIn={Boolean(user)}
+          />
+          <BookmarkButton
+            client:load
+            entityType="article"
+            entityId={article.id}
+            isLoggedIn={Boolean(user)}
+            initialBookmarked={isBookmarked}
+          />
+        </div>
+      </div>
+
+      {article.summary && <p class="article-summary">{article.summary}</p>}
+
+      {isGuestLocked ? (
+        <GuestUnlockGate
+          nextUrl={`/study/${article.slug}/`}
+          title={`第 ${article.number} 篇需登录后查看`}
+          desc="未登录访客可免费试看前 5 篇学习笔记，微信免费登录后即可解锁全部 120 篇学习笔记与学习进度同步。"
+          backHref="/study/"
+          backLabel="← 返回学习笔记"
+        />
+      ) : (
+        <>
+          <div class="prose" set:html={article.body_html} />
+
+          {article.practice_question && (
+            <section class="card" style="margin-top:28px;background:var(--bg-subtle);">
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                <h2 style="margin:0;font-size:17px;">随堂小测</h2>
+              </div>
+              <div style="white-space:pre-line;font-size:15px;line-height:1.8;margin-bottom:14px;">
+                {article.practice_question}
+              </div>
+              {article.practice_answer && (
+                <details style="background:var(--bg-surface);padding:12px 16px;border-radius:10px;border:1px solid var(--border-hairline);">
+                  <summary style="cursor:pointer;font-weight:600;color:var(--brand);">查看答案与解析</summary>
+                  <p style="margin:10px 0 0;font-size:14.5px;line-height:1.75;">{article.practice_answer}</p>
+                </details>
+              )}
+            </section>
+          )}
+
+          {article.textbook_ref && (
+            <div class="citation-bar">
+              <span>对应教材：{article.textbook_ref}</span>
+              <a href={`/learn/?chapter=${article.chapter_code}`} style="font-weight:700;text-decoration:underline;">
+                做本章练习 →
+              </a>
+            </div>
+          )}
+
+          <CompleteArticleButton
+            client:load
+            articleId={article.id}
+            articleTitle={article.subject}
+            isLoggedIn={Boolean(user)}
+            initiallyDone={readDone}
+          />
+        </>
+      )}
+
+      <nav style="margin-top:28px;padding-top:20px;border-top:1px solid var(--border-hairline);display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;">
+        {prev ? (
+          <a href={`/study/${prev.slug}/`} class="btn btn-secondary btn-sm">
+            ← 上一篇：{prev.subject}
+          </a>
+        ) : <span />}
+        {next && (
+          <a href={`/study/${next.slug}/`} class="btn btn-primary btn-sm">
+            下一篇：{next.subject} →
+          </a>
+        )}
+      </nav>
+    </article>
+  </div>
+</BaseLayout>

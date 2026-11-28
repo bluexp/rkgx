@@ -1,0 +1,105 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+
+const db = Astro.locals.runtime.env.DB_CONTENT;
+const user = Astro.locals.user;
+const isGuest = !user;
+const EXAM_FREE_LIMIT = 3;
+const activeChapter = Astro.url.searchParams.get("chapter") || "";
+const issuesOnly = Astro.url.searchParams.get("review") === "issues";
+
+const [chaptersRes, rowsRes] = await Promise.all([
+  db.prepare("SELECT code, ordinal, title FROM chapters ORDER BY ordinal").all<{ code: string; ordinal: number; title: string }>(),
+  db
+    .prepare(
+      `SELECT id, chapter_code, section_code, textbook_print_page, question_type, source_label, stem, review_status
+       FROM questions
+       WHERE bank_type = 'textbook'
+         ${activeChapter ? "AND chapter_code = ?" : ""}
+         ${issuesOnly ? "AND review_status <> 'match'" : ""}
+       ORDER BY CAST(chapter_code AS INTEGER), source_number`
+    )
+    .bind(...(activeChapter ? [activeChapter] : []))
+    .all<{
+      id: string;
+      chapter_code: string;
+      section_code: string;
+      textbook_print_page: number | null;
+      question_type: string;
+      source_label: string;
+      stem: string;
+      review_status: string;
+    }>(),
+]);
+
+const chapters = chaptersRes.results || [];
+const rows = rowsRes.results || [];
+const STATUS_MAP: Record<string, { label: string; cls: string }> = {
+  match: { label: "答案明确", cls: "badge-ok" },
+  difference: { label: "答案存疑", cls: "badge-err" },
+  ambiguous: { label: "表述待商榷", cls: "badge-amber" },
+  unconfirmed: { label: "待补充依据", cls: "badge-amber" },
+  omitted: { label: "原书未给答案", cls: "badge-muted" },
+};
+---
+
+<BaseLayout title="教材课后题答案核对" activeNav="exams">
+  <section class="wrap section-block">
+    <div class="section-head">
+      <div>
+        <h1 class="serif" style="margin:0;font-size:28px;">教材课后题答案核对</h1>
+        <p class="section-sub">第 4 版教材各章课后练习（共 {rows.length} 题），附参考答案与存疑题说明</p>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <a
+          href={issuesOnly ? "/exams/textbook/" : "/exams/textbook/?review=issues"}
+          class:list={["btn btn-sm", issuesOnly ? "btn-primary" : "btn-secondary"]}
+        >
+          {issuesOnly ? "查看全部 225 题" : "只看存疑题 (15题)"}
+        </a>
+        <a href="/exams/" class="btn btn-ghost btn-sm">← 返回题库</a>
+      </div>
+    </div>
+
+    <div class="filter-bar">
+      <a href={`/exams/textbook/${issuesOnly ? "?review=issues" : ""}`} class:list={["pill-link", { active: !activeChapter }]}>全部章节</a>
+      {chapters.map((ch) => (
+        <a
+          href={`/exams/textbook/?chapter=${ch.code}${issuesOnly ? "&review=issues" : ""}`}
+          class:list={["pill-link", { active: activeChapter === ch.code }]}
+        >
+          第{ch.code}章
+        </a>
+      ))}
+    </div>
+
+    {isGuest && (
+      <div class="guest-preview-bar">
+        <span>未登录仅可免费试看前 {EXAM_FREE_LIMIT} 道课后题，其余题目已置灰，微信免费登录后即可全部解锁。</span>
+        <a href="/login/?next=/exams/textbook/" class="btn btn-primary btn-sm">免费登录解锁 →</a>
+      </div>
+    )}
+
+    <div class="q-list-card">
+      {rows.map((q, idx) => {
+        const locked = isGuest && idx >= EXAM_FREE_LIMIT;
+        const st = STATUS_MAP[q.review_status] || { label: q.review_status, cls: "badge-muted" };
+        const target = `/exams/questions/${q.id}/?chapter=${q.chapter_code}`;
+        const href = locked ? `/login/?next=${encodeURIComponent(target)}` : target;
+        return (
+          <a href={href} class:list={["q-row", { "is-locked": locked }]}>
+            <span class="q-num">{locked ? "🔒" : String(idx + 1).padStart(2, "0")}</span>
+            <div>
+              <div class="q-row-stem">{q.stem}</div>
+              <div style="font-size:11.5px;color:var(--ink-muted);margin-top:3px;">{q.source_label}</div>
+            </div>
+            <div class="q-row-meta">
+              {!locked && <span class={`badge ${st.cls}`}>{st.label}</span>}
+              {q.textbook_print_page && <span class="badge badge-amber mono tabular">P.{q.textbook_print_page}</span>}
+            </div>
+          </a>
+        );
+      })}
+    </div>
+  </section>
+</BaseLayout>

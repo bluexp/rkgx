@@ -1,0 +1,17 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+---
+
+<BaseLayout title="页面未找到 (404)" activeNav="home">
+  <section class="wrap" style="padding:72px 18px;text-align:center;max-width:540px;">
+    <div class="mono" style="font-size:52px;font-weight:700;color:var(--brand);line-height:1;">404</div>
+    <h1 class="serif" style="margin:14px 0 10px;font-size:24px;">未找到该学习页面</h1>
+    <p style="margin:0 0 24px;color:var(--ink-secondary);font-size:14.5px;">
+      链接可能已更新，或该路径不属于公网可访问的学习内容。
+    </p>
+    <div style="display:flex;justify-content:center;gap:10px;">
+      <a href="/" class="btn btn-primary">返回学习主页</a>
+      <a href="/exams/" class="btn btn-secondary">前往题库中心</a>
+    </div>
+  </section>
+</BaseLayout>

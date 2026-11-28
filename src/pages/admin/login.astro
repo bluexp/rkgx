@@ -1,0 +1,14 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import AdminLoginForm from "@/components/AdminLoginForm";
+
+if (Astro.locals.user?.role === "admin") {
+  return Astro.redirect("/admin/");
+}
+---
+
+<BaseLayout title="超级管理员登录" activeNav="me">
+  <section class="wrap" style="padding:56px 18px 72px;">
+    <AdminLoginForm client:load />
+  </section>
+</BaseLayout>

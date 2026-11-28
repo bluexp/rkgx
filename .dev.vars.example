@@ -1,0 +1,18 @@
+# Local secrets for wrangler dev (never commit .dev.vars!)
+SESSION_SECRET=dev-only-replace-with-32-byte-random-hex-secret
+DEV_MOCK_WECHAT=true
+
+# 微信服务号网页授权 OAuth2（微信内置浏览器打开 rkgx.cc 一键登录）
+WECHAT_MP_APP_ID=
+WECHAT_MP_APP_SECRET=
+
+# 微信开放平台网站应用（PC/外部浏览器扫码登录，与服务号同主体获取 unionid）
+WECHAT_OPEN_APP_ID=
+WECHAT_OPEN_APP_SECRET=
+
+# 微信公众号网页授权业务域名校验文件（对应 /MP_verify_<CODE>.txt）
+WECHAT_MP_VERIFY_CODE=
+WECHAT_MP_VERIFY_CONTENT=
+
+# 公众号消息回调 Token（个人订阅号/服务号口令登录兼容模式）
+WECHAT_CALLBACK_TOKEN=

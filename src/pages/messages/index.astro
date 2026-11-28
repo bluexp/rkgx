@@ -1,0 +1,23 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import MessageCenter from "@/components/MessageCenter";
+
+const user = Astro.locals.user;
+if (!user) {
+  return Astro.redirect("/login/?next=/messages/");
+}
+---
+
+<BaseLayout title="消息与提问" activeNav="me">
+  <section class="wrap section-block">
+    <div class="section-head">
+      <div>
+        <h1 class="serif" style="margin:0;font-size:26px;">消息与提问</h1>
+        <p class="section-sub">查看更新通知，遇到题目疑问或内容勘误也可以直接留言</p>
+      </div>
+      <a href="/me/" class="btn btn-secondary btn-sm">← 个人中心</a>
+    </div>
+
+    <MessageCenter client:load />
+  </section>
+</BaseLayout>

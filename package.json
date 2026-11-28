@@ -1,0 +1,31 @@
+{
+  "name": "rkgx-cc",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "wrangler dev",
+    "deploy": "astro build && wrangler deploy",
+    "cf-typegen": "wrangler types",
+    "check": "tsc --noEmit",
+    "db:migrate:local": "wrangler d1 migrations apply rkgx-content --local && wrangler d1 migrations apply rkgx-user --local",
+    "db:seed:local": "python3 scripts/export_content.py && wrangler d1 execute rkgx-content --local --file=data/seed_content.sql",
+    "db:migrate:remote": "wrangler d1 migrations apply rkgx-content --remote && wrangler d1 migrations apply rkgx-user --remote",
+    "export:content": "python3 scripts/export_content.py"
+  },
+  "dependencies": {
+    "@astrojs/cloudflare": "^12.6.13",
+    "@astrojs/preact": "^4.1.1",
+    "astro": "^5.7.10",
+    "drizzle-orm": "^0.43.1",
+    "hono": "^4.7.8",
+    "preact": "^10.26.6",
+    "zod": "^3.24.4"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3",
+    "wrangler": "^4.168.0"
+  }
+}

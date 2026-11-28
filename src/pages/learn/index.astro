@@ -1,0 +1,132 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+
+const db = Astro.locals.runtime.env.DB_CONTENT;
+const user = Astro.locals.user;
+const isGuest = !user;
+const EXAM_FREE_LIMIT = 3;
+const activeChapter = Astro.url.searchParams.get("chapter") || "1";
+const bankFilter = Astro.url.searchParams.get("bank") || "all";
+
+const [chaptersRes, questionsRes, studyRes] = await Promise.all([
+  db.prepare("SELECT code, ordinal, title FROM chapters ORDER BY ordinal").all<{ code: string; ordinal: number; title: string }>(),
+  db
+    .prepare(
+      `SELECT id, bank_type, section_code, textbook_print_page, source_label, question_type, stem, is_scorable
+       FROM questions
+       WHERE chapter_code = ? AND bank_type IN ('general', 'original')
+         ${bankFilter === "general" ? "AND bank_type = 'general'" : bankFilter === "original" ? "AND bank_type = 'original'" : ""}
+       ORDER BY bank_type DESC, section_code, source_number`
+    )
+    .bind(activeChapter)
+    .all<{
+      id: string;
+      bank_type: string;
+      section_code: string;
+      textbook_print_page: number | null;
+      source_label: string;
+      question_type: string;
+      stem: string;
+      is_scorable: number;
+    }>(),
+  db
+    .prepare("SELECT slug, number, subject FROM articles WHERE series = 'study' AND chapter_code = ? ORDER BY number")
+    .bind(activeChapter)
+    .all<{ slug: string; number: number; subject: string }>(),
+]);
+
+const chapters = chaptersRes.results || [];
+const currentChapter = chapters.find((c) => c.code === activeChapter) || chapters[0];
+const list = questionsRes.results || [];
+const studyLinks = studyRes.results || [];
+---
+
+<BaseLayout title={`第${activeChapter}章 章节练习`} activeNav="exams">
+  <section class="wrap section-block">
+    <div class="section-head">
+      <div>
+        <h1 class="serif" style="margin:0;font-size:28px;">
+          第 {currentChapter?.code} 章 · {currentChapter?.title}
+        </h1>
+        <p class="section-sub">
+          共 {list.length} 题（历年真题 + 原创练习），做完可查对应教材页码
+        </p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        {list[0] && (
+          <a href={`/exams/questions/${list[0].id}/?chapter=${activeChapter}`} class="btn btn-primary btn-sm">
+            从第 1 题开始做 →
+          </a>
+        )}
+        <a href={`/study/?chapter=${activeChapter}`} class="btn btn-secondary btn-sm">
+          看本章笔记
+        </a>
+      </div>
+    </div>
+
+    <!-- 24 Chapter Selector -->
+    <div class="filter-bar" aria-label="选择章节">
+      {chapters.map((ch) => (
+        <a href={`/learn/?chapter=${ch.code}`} class:list={["pill-link", { active: ch.code === activeChapter }]}>
+          第{ch.code}章
+        </a>
+      ))}
+    </div>
+
+    <!-- Source Filter + Quick Study Notes -->
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px;">
+      <div style="display:flex;gap:8px;">
+        <a href={`/learn/?chapter=${activeChapter}&bank=all`} class:list={["pill-link", { active: bankFilter === "all" }]}>全部</a>
+        <a href={`/learn/?chapter=${activeChapter}&bank=general`} class:list={["pill-link", { active: bankFilter === "general" }]}>历年真题</a>
+        <a href={`/learn/?chapter=${activeChapter}&bank=original`} class:list={["pill-link", { active: bankFilter === "original" }]}>原创题</a>
+      </div>
+      {studyLinks.length > 0 && (
+        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;">
+          <span style="color:var(--ink-muted);">本章笔记：</span>
+          {studyLinks.slice(0, 4).map((s) => (
+            <a href={`/study/${s.slug}/`} class="badge badge-muted">{s.subject}</a>
+          ))}
+        </div>
+      )}
+    </div>
+
+    {isGuest && (
+      <div class="guest-preview-bar">
+        <span>未登录仅可免费试看前 {EXAM_FREE_LIMIT} 题，其余题目已置灰，微信免费登录后即可全部解锁。</span>
+        <a href={`/login/?next=${encodeURIComponent(`/learn/?chapter=${activeChapter}`)}`} class="btn btn-primary btn-sm">
+          免费登录解锁 →
+        </a>
+      </div>
+    )}
+
+    <!-- Question List (Compact Hairline Layout) -->
+    {list.length === 0 ? (
+      <div class="card" style="color:var(--ink-muted);">本章当前筛选条件下暂无题目。</div>
+    ) : (
+      <div class="q-list-card">
+        {list.map((q, idx) => {
+          const locked = isGuest && idx >= EXAM_FREE_LIMIT;
+          const target = `/exams/questions/${q.id}/?chapter=${activeChapter}`;
+          const href = locked ? `/login/?next=${encodeURIComponent(target)}` : target;
+          return (
+            <a href={href} class:list={["q-row", { "is-locked": locked }]}>
+              <span class="q-num">{locked ? "🔒" : String(idx + 1).padStart(2, "0")}</span>
+              <div>
+                <div class="q-row-stem">{q.stem}</div>
+                <div style="font-size:11.5px;color:var(--ink-muted);margin-top:3px;">
+                  {q.bank_type === "original" ? "原创题" : "历年真题"} · {q.source_label}
+                </div>
+              </div>
+              <div class="q-row-meta">
+                {q.section_code && <span class="badge badge-muted mono">{q.section_code}</span>}
+                {q.textbook_print_page && (
+                  <span class="badge badge-amber mono tabular">P.{q.textbook_print_page}</span>
+                )}
+              </div>
+            </a>
+          );
+        })}
+      </div>
+    )}
+  </section>
+</BaseLayout>

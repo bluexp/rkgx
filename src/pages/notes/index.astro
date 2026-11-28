@@ -1,0 +1,95 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import { formatVersionLabel, getCachedChapters, getCachedSiteMeta } from "@/lib/cache";
+
+const db = Astro.locals.runtime.env.DB_CONTENT;
+const user = Astro.locals.user;
+const isGuest = !user;
+const activeChapter = Astro.url.searchParams.get("chapter") || "1";
+
+const [chapters, meta, articlesRes] = await Promise.all([
+  getCachedChapters(db),
+  getCachedSiteMeta(db),
+  (activeChapter === "all"
+    ? db.prepare(
+        `SELECT slug, number, title, subject, summary, chapter_code, chapter_path, reading_time, version, published_url
+         FROM articles WHERE series = 'notes' ORDER BY number`
+      )
+    : db.prepare(
+        `SELECT slug, number, title, subject, summary, chapter_code, chapter_path, reading_time, version, published_url
+         FROM articles WHERE series = 'notes' AND chapter_code = ? ORDER BY number`
+      ).bind(activeChapter)
+  ).all<{
+    slug: string;
+    number: number;
+    title: string;
+    subject: string;
+    summary: string;
+    chapter_code: string;
+    chapter_path: string;
+    reading_time: string;
+    version: string;
+    published_url: string;
+  }>(),
+]);
+
+const versionLabel = formatVersionLabel(meta, Astro.locals.runtime?.env?.CONTENT_VERSION || "");
+const articles = articlesRes.results || [];
+---
+
+<BaseLayout title="教材改写版" activeNav="notes" versionLabel={versionLabel}>
+  <section class="wrap section-block">
+    <div class="section-head">
+      <div>
+        <h1 class="serif" style="margin:0;font-size:28px;">教材改写版</h1>
+        <p class="section-sub">
+          共 {meta.notes_count || "402"} 篇 · 用大白话和项目例子讲透教材难点（当前显示 {articles.length} 篇）
+        </p>
+      </div>
+      <a href="/study/" class="btn btn-secondary btn-sm">看学习笔记 →</a>
+    </div>
+
+    <div class="filter-bar" aria-label="按章节筛选">
+      <a href="/notes/?chapter=all" class:list={["pill-link", { active: activeChapter === "all" }]}>全部 402 篇</a>
+      {chapters.map((ch) => (
+        <a href={`/notes/?chapter=${ch.code}`} class:list={["pill-link", { active: activeChapter === ch.code }]}>
+          第{ch.code}章
+        </a>
+      ))}
+    </div>
+
+    {isGuest && (
+      <div class="guest-preview-bar">
+        <span>未登录仅可免费试看前 5 篇教材改写版，其余篇目已置灰，微信免费登录后即可全部解锁。</span>
+        <a href="/login/?next=/notes/" class="btn btn-primary btn-sm">免费登录解锁 →</a>
+      </div>
+    )}
+
+    <div class="grid-3">
+      {articles.map((a) => {
+        const locked = isGuest && a.number > 5;
+        const href = locked ? `/login/?next=${encodeURIComponent(`/notes/${a.slug}/`)}` : `/notes/${a.slug}/`;
+        return (
+          <a href={href} class:list={["card card-link", { "card-locked": locked }]}>
+            <div class="card-kicker">
+              <span class="mono tabular">第 {a.number} 篇</span>
+              {locked ? (
+                <span class="badge badge-muted">🔒 登录后查看</span>
+              ) : (
+                <span class="badge badge-muted">第 {a.chapter_code} 章</span>
+              )}
+            </div>
+            <h2 class="card-title">{a.subject}</h2>
+            <p class="card-desc">{a.summary}</p>
+            <div class="card-foot">
+              <span>{a.reading_time ? `约 ${a.reading_time}` : a.chapter_path}</span>
+              <span style={`color:${locked ? "var(--ink-muted)" : "var(--brand)"};font-weight:600;`}>
+                {locked ? "登录解锁 →" : "阅读 →"}
+              </span>
+            </div>
+          </a>
+        );
+      })}
+    </div>
+  </section>
+</BaseLayout>

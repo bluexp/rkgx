@@ -1,0 +1,37 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+
+const db = Astro.locals.runtime.env.DB_CONTENT;
+const postsRes = await db
+  .prepare("SELECT slug, title, summary, published_date, reading_time FROM articles WHERE series = 'blog' ORDER BY published_date DESC, rowid ASC")
+  .all<{ slug: string; title: string; summary: string; published_date: string; reading_time: string }>();
+const posts = postsRes.results || [];
+---
+
+<BaseLayout title="博客" activeNav="blog">
+  <section class="wrap section-block">
+    <div class="section-head">
+      <div>
+        <h1 class="serif" style="margin:0;font-size:28px;">博客</h1>
+        <p class="section-sub">本站相关的更新记录、校读手记与备考经验</p>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      {posts.map((p) => (
+        <a href={`/blog/${p.slug}/`} class="card card-link">
+          <div class="card-kicker">
+            <span class="mono">{p.published_date}</span>
+            <span>{p.reading_time}</span>
+          </div>
+          <h2 class="card-title" style="font-size:19px;">{p.title}</h2>
+          <p class="card-desc">{p.summary}</p>
+          <div class="card-foot">
+            <span></span>
+            <span style="color:var(--brand);font-weight:600;">阅读全文 →</span>
+          </div>
+        </a>
+      ))}
+    </div>
+  </section>
+</BaseLayout>

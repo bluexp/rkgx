@@ -1,0 +1,81 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import BookmarkButton from "@/components/BookmarkButton";
+import ArticleMetaBar from "@/components/ArticleMetaBar";
+
+const db = Astro.locals.runtime.env.DB_CONTENT;
+const dbUser = Astro.locals.runtime.env.DB_USER;
+const user = Astro.locals.user;
+const slug = Astro.params.slug || "";
+const post = await db
+  .prepare("SELECT * FROM articles WHERE series = 'blog' AND slug = ? LIMIT 1")
+  .bind(slug)
+  .first<{
+    id: string;
+    title: string;
+    summary: string;
+    published_date: string;
+    reading_time: string;
+    body_html: string;
+  }>();
+
+if (!post) return new Response(null, { status: 404 });
+
+const [bookmarkedRow, viewStatRow] = await Promise.all([
+  user
+    ? dbUser
+        .prepare("SELECT 1 FROM bookmarks WHERE user_id = ? AND entity_type = 'article' AND entity_id = ? LIMIT 1")
+        .bind(user.id, post.id)
+        .first()
+    : Promise.resolve(null),
+  dbUser
+    .prepare("SELECT view_count FROM article_stats WHERE article_id = ? LIMIT 1")
+    .bind(post.id)
+    .first<{ view_count: number }>()
+    .catch(() => null),
+]);
+const isBookmarked = Boolean(bookmarkedRow);
+const initialViews = viewStatRow?.view_count ?? 0;
+---
+
+<BaseLayout title={post.title} description={post.summary} activeNav="blog">
+  <div class="wrap" style="padding:28px 18px 56px;max-width:860px;">
+    <article class="article-paper">
+      <div class="article-breadcrumb">
+        <a href="/blog/">博客</a>
+        <span>/</span>
+        <span class="mono">{post.published_date}</span>
+      </div>
+      <h1 class="article-h1">{post.title}</h1>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:18px;">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          {post.published_date && <span class="badge badge-brand mono">{post.published_date}</span>}
+          {post.reading_time && <span class="badge badge-muted">约 {post.reading_time}</span>}
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <ArticleMetaBar
+            client:load
+            articleId={post.id}
+            series="blog"
+            articleTitle={post.title}
+            initialViews={initialViews}
+            isLoggedIn={Boolean(user)}
+          />
+          <BookmarkButton
+            client:load
+            entityType="article"
+            entityId={post.id}
+            isLoggedIn={Boolean(user)}
+            initialBookmarked={isBookmarked}
+          />
+        </div>
+      </div>
+      {post.summary && <p class="article-summary">{post.summary}</p>}
+      <div class="prose" set:html={post.body_html} />
+      <div style="margin-top:28px;padding-top:18px;border-top:1px solid var(--border-hairline);display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+        <a href="/blog/" class="btn btn-secondary btn-sm">← 全部博客</a>
+        <a href="/" class="btn btn-primary btn-sm">返回首页 →</a>
+      </div>
+    </article>
+  </div>
+</BaseLayout>

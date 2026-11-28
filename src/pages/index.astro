@@ -1,0 +1,524 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import { formatVersionLabel, getCachedChapters, getCachedSiteMeta } from "@/lib/cache";
+import { beijingDate } from "@/lib/points";
+
+const db = Astro.locals.runtime.env.DB_CONTENT;
+const dbUser = Astro.locals.runtime.env.DB_USER;
+const user = Astro.locals.user;
+const today = beijingDate();
+
+const [meta, chapters, latestBlogRes] = await Promise.all([
+  getCachedSiteMeta(db),
+  getCachedChapters(db),
+  db
+    .prepare(
+      "SELECT slug, title, summary, published_date FROM articles WHERE series = 'blog' ORDER BY published_date DESC, rowid ASC LIMIT 4"
+    )
+    .all<{
+      slug: string;
+      title: string;
+      summary: string;
+      published_date: string;
+    }>(),
+]);
+
+const blogs = latestBlogRes.results || [];
+const versionLabel = formatVersionLabel(meta, Astro.locals.runtime?.env?.CONTENT_VERSION || "");
+
+let dueReviewCount = 0;
+let userAttemptCount = 0;
+let userCorrectCount = 0;
+let todayAttemptCount = 0;
+let userReadDoneCount = 0;
+let todayPointsEarned = 0;
+let todayRankNo: number | null = null;
+let recentViews: { article_id: string; series: string; title: string; slug?: string }[] = [];
+
+if (user) {
+  const todayUtcStart = new Date(`${today}T00:00:00+08:00`).toISOString();
+  const [due, att, todayAtt, readDone, todayPts, recentViewsRes] = await Promise.all([
+    dbUser
+      .prepare("SELECT count(*) AS cnt FROM review_queue WHERE user_id = ? AND stage < 3 AND due_at <= datetime('now')")
+      .bind(user.id)
+      .first<{ cnt: number }>(),
+    dbUser
+      .prepare(
+        "SELECT count(*) AS cnt, COALESCE(SUM(is_correct), 0) AS correct FROM attempts WHERE user_id = ?"
+      )
+      .bind(user.id)
+      .first<{ cnt: number; correct: number }>(),
+    dbUser
+      .prepare("SELECT count(DISTINCT question_id) AS cnt FROM attempts WHERE user_id = ? AND created_at >= ?")
+      .bind(user.id, todayUtcStart)
+      .first<{ cnt: number }>(),
+    dbUser
+      .prepare("SELECT count(*) AS cnt FROM point_ledger WHERE user_id = ? AND event_type = 'read'")
+      .bind(user.id)
+      .first<{ cnt: number }>(),
+    dbUser
+      .prepare(
+        "SELECT COALESCE(SUM(delta), 0) AS total FROM point_ledger WHERE user_id = ? AND biz_date = ? AND delta > 0"
+      )
+      .bind(user.id, today)
+      .first<{ total: number }>(),
+    dbUser
+      .prepare(
+        `SELECT article_id, series, title, MAX(created_at) AS last_at
+         FROM article_view_logs
+         WHERE user_id = ?
+         GROUP BY article_id
+         ORDER BY last_at DESC
+         LIMIT 3`
+      )
+      .bind(user.id)
+      .all<{ article_id: string; series: string; title: string }>()
+      .catch(() => ({ results: [] })),
+  ]);
+
+  dueReviewCount = due?.cnt ?? 0;
+  userAttemptCount = att?.cnt ?? 0;
+  userCorrectCount = att?.correct ?? 0;
+  todayAttemptCount = todayAtt?.cnt ?? 0;
+  userReadDoneCount = readDone?.cnt ?? 0;
+  todayPointsEarned = todayPts?.total ?? 0;
+
+  // Compute user's today daily leaderboard rank if they earned points today
+  if (todayPointsEarned > 0 && user.role === "learner") {
+    const rankRow = await dbUser
+      .prepare(
+        `SELECT count(*) + 1 AS rk FROM (
+           SELECT pl.user_id, SUM(pl.delta) AS pts
+           FROM point_ledger pl
+           JOIN users u ON u.id = pl.user_id
+           WHERE u.role = 'learner' AND pl.biz_date = ? AND pl.delta > 0
+           GROUP BY pl.user_id
+           HAVING SUM(pl.delta) > ?
+         )`
+      )
+      .bind(today, todayPointsEarned)
+      .first<{ rk: number }>();
+    todayRankNo = rankRow?.rk ?? null;
+  }
+
+  const rawViews = recentViewsRes.results || [];
+  if (rawViews.length > 0) {
+    const placeholders = rawViews.map(() => "?").join(",");
+    const slugRows = await db
+      .prepare(`SELECT id, series, slug FROM articles WHERE id IN (${placeholders})`)
+      .bind(...rawViews.map((v) => v.article_id))
+      .all<{ id: string; series: string; slug: string }>();
+    const slugMap = new Map((slugRows.results || []).map((r) => [r.id, r]));
+    recentViews = rawViews.map((v) => ({
+      ...v,
+      slug: slugMap.get(v.article_id)?.slug,
+    }));
+  }
+}
+
+const bjHour = new Date(Date.now() + 8 * 3600 * 1000).getUTCHours();
+const greeting = bjHour < 11 ? "早上好" : bjHour < 14 ? "中午好" : bjHour < 18 ? "下午好" : "晚上好";
+const checkedInToday = Boolean(user && user.lastCheckinDate === today);
+const accuracy = userAttemptCount > 0 ? Math.round((userCorrectCount / userAttemptCount) * 100) : null;
+const goalPct = user ? Math.min(100, Math.round((todayAttemptCount / Math.max(1, user.dailyGoal)) * 100)) : 0;
+const resumeItem = recentViews.find((v) => Boolean(v.slug));
+const resumeHref = resumeItem ? `/${resumeItem.series}/${resumeItem.slug}/` : "/study/";
+
+const isTop5Qualified = todayRankNo !== null && todayRankNo <= 5 && todayPointsEarned > 500;
+const rankBadgeStyle = isTop5Qualified
+  ? "text-decoration:none;background:var(--accent-amber-soft);color:var(--accent-amber);border:1px solid rgba(229,147,92,0.35);"
+  : "text-decoration:none;background:var(--bg-subtle);color:var(--ink-secondary);";
+const rankBadgeText =
+  todayRankNo === null
+    ? ""
+    : isTop5Qualified
+    ? `🔥 今日榜第 ${todayRankNo} 名（明日 01:00 预计 +1 GX 币）`
+    : todayRankNo <= 5
+    ? `今日榜第 ${todayRankNo} 名（当日超 500 分可领 GX 币）`
+    : `今日榜第 ${todayRankNo} 名`;
+const dueReviewStyle =
+  dueReviewCount > 0
+    ? "font-size:20px;font-weight:700;margin-top:4px;color:var(--accent-amber);"
+    : "font-size:20px;font-weight:700;margin-top:4px;color:var(--ink-primary);";
+const goalBarStyle = `width:${goalPct}%;height:100%;border-radius:999px;background:var(--brand);transition:width 0.3s;`;
+const resumeLabel = resumeItem
+  ? `继续阅读：${resumeItem.title.slice(0, 14)}${resumeItem.title.length > 14 ? "…" : ""}`
+  : "从第 1 篇笔记开始";
+
+const totalQuestions =
+  Number(meta.general_count || 0) +
+  Number(meta.original_count || 0) +
+  Number(meta.textbook_ex_count || 0);
+---
+
+<BaseLayout title="软考高项自学站 · rkgx.cc" activeNav="home" versionLabel={versionLabel}>
+  {user ? (
+    <section class="hero-section">
+      <div class="wrap">
+        <div
+          class="hero-card"
+          style="display:grid;grid-template-columns:1fr;gap:22px;padding:28px 28px 24px;"
+        >
+          {/* Row 1: Greeting + Dual-Currency Wallet (Points + GX Coins) */}
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:18px;">
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                <span class="hero-eyebrow" style="margin:0;">
+                  <span>目标考期 · {user.targetExam}</span>
+                  <span>·</span>
+                  <span>连续打卡 {user.checkinStreak} 天</span>
+                </span>
+                {todayRankNo !== null && (
+                  <a href="/leaderboard/" class="badge" style={rankBadgeStyle}>
+                    {rankBadgeText}
+                  </a>
+                )}
+              </div>
+              <h1 class="hero-title" style="font-size:clamp(24px,3vw,32px);margin:0 0 8px;">
+                {greeting}，{user.nickname}
+              </h1>
+              <p class="hero-desc" style="margin:0;max-width:560px;">
+                {dueReviewCount > 0
+                  ? `今天有 ${dueReviewCount} 道到期错题建议优先复测，清完错题再推进新章节效果最好。`
+                  : todayAttemptCount >= user.dailyGoal
+                  ? "今日做题目标已达成！可以继续阅读笔记、巩固案例或冲击今日积分榜 Top 5 赢取 GX 币。"
+                  : `今日已完成 ${todayAttemptCount} / ${user.dailyGoal} 题目标；日常学习攒积分，次日 01:00 为前 5 名（当日积分超 500）自动发 1 GX 币。`}
+              </p>
+            </div>
+
+            {/* Dual-Currency Asset Card: Points + GX Coins */}
+            <div style="display:grid;grid-template-columns:repeat(2,minmax(136px,1fr));gap:10px;min-width:288px;">
+              <a
+                href="/rewards/"
+                style="padding:14px 16px;border-radius:14px;background:var(--accent-amber-soft);border:1px solid rgba(229,147,92,0.3);display:block;transition:transform 0.14s;"
+              >
+                <div style="font-size:12px;color:var(--accent-amber);font-weight:600;display:flex;align-items:center;justify-content:space-between;">
+                  <span>🪙 GX 币</span>
+                  <span style="font-size:11px;opacity:0.85;">去购物 →</span>
+                </div>
+                <div class="tabular" style="font-size:28px;font-weight:800;color:var(--accent-amber);line-height:1.2;margin-top:4px;">
+                  {user.gxCoinsBalance}
+                </div>
+                <div style="font-size:11.5px;color:var(--ink-muted);margin-top:3px;">
+                  累计 {user.gxCoinsLifetime} 枚 · 商城通用
+                </div>
+              </a>
+
+              <a
+                href="/leaderboard/"
+                style="padding:14px 16px;border-radius:14px;background:var(--brand-soft);border:1px solid var(--brand-ring);display:block;transition:transform 0.14s;"
+              >
+                <div style="font-size:12px;color:var(--brand);font-weight:600;display:flex;align-items:center;justify-content:space-between;">
+                  <span>✦ 学习积分</span>
+                  <span style="font-size:11px;opacity:0.85;">积分榜 →</span>
+                </div>
+                <div class="tabular" style="font-size:28px;font-weight:800;color:var(--brand);line-height:1.2;margin-top:4px;">
+                  {user.pointsBalance}
+                </div>
+                <div style="font-size:11.5px;color:var(--ink-muted);margin-top:3px;">
+                  今日 +{todayPointsEarned} · 累计 {user.pointsLifetime}
+                </div>
+              </a>
+            </div>
+          </div>
+
+          {/* Row 2: Daily Progress Bar + 4 Personal Study Metrics */}
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;">
+            <div class="metric-box" style="padding:12px 14px;">
+              <div style="display:flex;justify-content:space-between;align-items:baseline;">
+                <span class="metric-lbl" style="margin:0;">今日刷题目标</span>
+                <span class="mono tabular" style="font-size:13px;font-weight:700;color:var(--brand);">
+                  {todayAttemptCount} / {user.dailyGoal}
+                </span>
+              </div>
+              <div style="height:6px;border-radius:999px;background:var(--border-hairline);overflow:hidden;margin-top:10px;">
+                <div style={goalBarStyle} />
+              </div>
+            </div>
+
+            <div class="metric-box" style="padding:12px 14px;">
+              <div class="metric-lbl" style="margin:0;">累计做题 · 正确率</div>
+              <div class="tabular" style="font-size:20px;font-weight:700;margin-top:4px;">
+                {userAttemptCount} 题
+                {accuracy !== null && (
+                  <span style="font-size:13px;font-weight:600;color:var(--ok);margin-left:6px;">{accuracy}%</span>
+                )}
+              </div>
+            </div>
+
+            <div class="metric-box" style="padding:12px 14px;">
+              <div class="metric-lbl" style="margin:0;">待复测错题</div>
+              <div class="tabular" style={dueReviewStyle}>
+                {dueReviewCount} 题
+              </div>
+            </div>
+
+            <div class="metric-box" style="padding:12px 14px;">
+              <div class="metric-lbl" style="margin:0;">已完读文档</div>
+              <div class="tabular" style="font-size:20px;font-weight:700;margin-top:4px;">
+                {userReadDoneCount} 篇
+              </div>
+            </div>
+          </div>
+
+          {/* Row 3: Quick Personalized Actions & Recent Footprints */}
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding-top:12px;border-top:1px solid var(--border-hairline);">
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+              <a href={resumeHref} class="btn btn-hero-main btn-sm">
+                {resumeLabel}
+              </a>
+              {dueReviewCount > 0 ? (
+                <a href="/review/" class="btn btn-hero-ghost btn-sm">
+                  复测错题 ({dueReviewCount})
+                </a>
+              ) : (
+                <a href="/learn/" class="btn btn-hero-ghost btn-sm">
+                  按章刷题
+                </a>
+              )}
+              <a href="/rewards/" class="btn btn-hero-ghost btn-sm">
+                {checkedInToday ? "GX 币商城" : "每日签到 +10 分"}
+              </a>
+              <a href="/leaderboard/" class="btn btn-hero-ghost btn-sm">
+                积分榜 Top 20
+              </a>
+              <a href="/me/" class="btn btn-hero-ghost btn-sm">
+                个人中心
+              </a>
+            </div>
+
+            {recentViews.length > 0 && (
+              <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px;color:var(--ink-muted);">
+                <span>最近阅读：</span>
+                {recentViews
+                  .filter((v) => Boolean(v.slug))
+                  .map((v) => (
+                    <a
+                      href={`/${v.series}/${v.slug}/`}
+                      class="badge badge-muted"
+                      style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"
+                    >
+                      {v.title}
+                    </a>
+                  ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  ) : (
+    <section class="hero-section">
+      <div class="wrap">
+        <div class="hero-card">
+          <div>
+            <span class="hero-eyebrow">
+              <span>软考高级</span>
+              <span>·</span>
+              <span>第 4 版教材免费自学站</span>
+            </span>
+            <h1 class="hero-title">
+              信息系统项目管理师<br />把厚教材读薄，把真题练透
+            </h1>
+            <p class="hero-desc">
+              750 页官方教材不用死磕：先读<strong>学习笔记</strong>理清重点，难懂的地方看<strong>教材改写版</strong>，学完一章做一章真题，错题自动安排复习。
+            </p>
+            <div class="hero-cta">
+              <a href="/study/" class="btn btn-hero-main">从第 1 章读笔记</a>
+              <a href="/notes/" class="btn btn-hero-ghost">看教材改写版</a>
+              <a href="/learn/" class="btn btn-hero-ghost">按章刷题</a>
+            </div>
+          </div>
+
+          <div class="hero-metrics">
+            <div class="metric-box">
+              <div class="metric-val tabular">{meta.study_count || "120"}</div>
+              <div class="metric-lbl">篇 · 学习笔记</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-val tabular">{meta.notes_count || "402"}</div>
+              <div class="metric-lbl">篇 · 教材改写版</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-val tabular">{totalQuestions || "1103"}+</div>
+              <div class="metric-lbl">道 · 历年真题与练习</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-val tabular">{meta.case_count || "33"}</div>
+              <div class="metric-lbl">道 · 下午案例大题</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  )}
+
+  <!-- Two Reading Series -->
+  <section class="section-block">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title">学习笔记与教材改写版</h2>
+          <p class="section-sub">两套资料都标好了教材页码，零基础建议先看学习笔记</p>
+        </div>
+      </div>
+      <div class="grid-2">
+        <a href="/study/" class="card card-link">
+          <div class="card-kicker">
+            <span class="badge badge-brand">零基础首选</span>
+            <span class="mono tabular">{meta.study_count || 120} 篇</span>
+          </div>
+          <h3 class="card-title" style="font-size:19px;">学习笔记</h3>
+          <p class="card-desc">
+            一节一篇重点提纲，帮你快速理清核心概念和易混点，读完附一道随堂小测。
+          </p>
+          <div class="card-foot">
+            <span>覆盖第 1–24 章</span>
+            <span style="color:var(--brand);font-weight:600;">开始阅读 →</span>
+          </div>
+        </a>
+
+        <a href="/notes/" class="card card-link">
+          <div class="card-kicker">
+            <span class="badge badge-amber">难点讲透</span>
+            <span class="mono tabular">{meta.notes_count || 402} 篇</span>
+          </div>
+          <h3 class="card-title" style="font-size:19px;">教材改写版</h3>
+          <p class="card-desc">
+            觉得教材原话太拗口就看这套，用大白话和项目例子把生涩概念一步步讲明白。
+          </p>
+          <div class="card-foot">
+            <span>按小节拆解</span>
+            <span style="color:var(--brand);font-weight:600;">查看目录 →</span>
+          </div>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Exam Bank Modules -->
+  <section class="section-block" style="padding-top:0;">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title">题库与专题训练</h2>
+          <p class="section-sub">每道题都标了教材页码和解析，不用自己到处翻书找依据</p>
+        </div>
+        <a href="/exams/" class="btn btn-secondary btn-sm">全部题库</a>
+      </div>
+
+      <div class="grid-3">
+        <a href="/learn/" class="card card-link">
+          <div class="card-kicker">
+            <span class="badge badge-brand">边学边练</span>
+            <span class="mono">第 1–24 章</span>
+          </div>
+          <h3 class="card-title">章节同步练习</h3>
+          <p class="card-desc">读完一章练一章，马上检验有没有真学会。</p>
+          <div class="card-foot"><span>真题 + 原创题</span><span style="color:var(--brand);">去练习 →</span></div>
+        </a>
+
+        <a href="/exams/" class="card card-link">
+          <div class="card-kicker">
+            <span class="badge badge-brand">上午选择题</span>
+            <span class="mono tabular">{meta.general_count || 686} 题</span>
+          </div>
+          <h3 class="card-title">2023–2026 历年真题</h3>
+          <p class="card-desc">近 11 批考试真题按卷练习，逐题配解析和页码。</p>
+          <div class="card-foot"><span>共 11 套试卷</span><span style="color:var(--brand);">选试卷 →</span></div>
+        </a>
+
+        <a href="/exams/cases/" class="card card-link">
+          <div class="card-kicker">
+            <span class="badge badge-amber">下午问答题</span>
+            <span class="mono tabular">{meta.case_count || 33} 题</span>
+          </div>
+          <h3 class="card-title">下午案例分析</h3>
+          <p class="card-desc">先在网页上写答题要点，再展开参考答案逐条对照。</p>
+          <div class="card-foot"><span>登录后自动存草稿</span><span style="color:var(--brand);">练案例 →</span></div>
+        </a>
+
+        <a href="/exams/calculations/" class="card card-link">
+          <div class="card-kicker">
+            <span class="badge badge-ok">必拿分项</span>
+            <span class="mono tabular">{meta.calc_topic_count || 10} 专题</span>
+          </div>
+          <h3 class="card-title">计算题专题</h3>
+          <p class="card-desc">把挣值、关键路径等常考计算拆成固定解题步骤。</p>
+          <div class="card-foot"><span>附公式与例题</span><span style="color:var(--brand);">学计算 →</span></div>
+        </a>
+
+        <a href="/exams/original/" class="card card-link">
+          <div class="card-kicker">
+            <span class="badge badge-muted">查漏补缺</span>
+            <span class="mono tabular">{meta.original_count || 192} 题</span>
+          </div>
+          <h3 class="card-title">24 章原创练习</h3>
+          <p class="card-desc">每章 8 道易错辨析题，测测是背熟了答案还是真懂了。</p>
+          <div class="card-foot"><span>每题附排除解析</span><span style="color:var(--brand);">去自测 →</span></div>
+        </a>
+
+        <a href="/exams/supplement/" class="card card-link">
+          <div class="card-kicker">
+            <span class="badge badge-err">考前补充</span>
+            <span class="mono tabular">{meta.supplement_count || 28} 考点</span>
+          </div>
+          <h3 class="card-title">超纲新题与课后题</h3>
+          <p class="card-desc">汇总教材外的新法规政策真题，附教材课后题答案核对。</p>
+          <div class="card-foot"><span>附官方原文链接</span><span style="color:var(--brand);">去看看 →</span></div>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- 24-Chapter Knowledge Map -->
+  <section class="section-block" style="padding-top:0;">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title">24 章目录速查</h2>
+          <p class="section-sub">点任意一章，直接做本章练习或看对应笔记</p>
+        </div>
+      </div>
+      <div class="grid-4">
+        {chapters.map((ch) => (
+          <a href={`/learn/?chapter=${ch.code}`} class="card card-link" style="padding:14px 16px;">
+            <span class="mono tabular" style="font-size:12px;font-weight:700;color:var(--brand);">
+              第 {ch.code} 章
+            </span>
+            <span style="font-size:14.5px;font-weight:600;margin-top:4px;color:var(--ink-primary);">
+              {ch.title}
+            </span>
+          </a>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <!-- Editorial Blog -->
+  {blogs.length > 0 && (
+    <section class="section-block" style="padding-top:0;">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">博客</h2>
+            <p class="section-sub">网站更新记录与备考经验</p>
+          </div>
+          <a href="/blog/" class="btn btn-secondary btn-sm">全部文章</a>
+        </div>
+        <div class="grid-2">
+          {blogs.map((post) => (
+            <a href={`/blog/${post.slug}/`} class="card card-link">
+              <div class="card-kicker">
+                <span class="badge badge-brand">博客</span>
+                <span class="mono">{post.published_date}</span>
+              </div>
+              <h3 class="card-title">{post.title}</h3>
+              <p class="card-desc">{post.summary}</p>
+            </a>
+          ))}
+        </div>
+      </div>
+    </section>
+  )}
+</BaseLayout>

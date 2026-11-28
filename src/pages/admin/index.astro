@@ -1,0 +1,27 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import AdminConsole from "@/components/AdminConsole";
+
+const user = Astro.locals.user;
+if (!user || user.role !== "admin") {
+  return Astro.redirect("/admin/login/");
+}
+---
+
+<BaseLayout title="管理后台" activeNav="me">
+  <section class="wrap" style="padding:20px 18px 56px;">
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:14px;">
+      <a href="/rewards/" class="btn btn-secondary btn-sm">预览积分商城</a>
+      <button type="button" id="admin-logout" class="btn btn-ghost btn-sm">退出管理态</button>
+    </div>
+
+    <AdminConsole client:load />
+  </section>
+
+  <script is:inline>
+    document.getElementById("admin-logout")?.addEventListener("click", async () => {
+      await fetch("/api/v1/auth/logout", { method: "POST" });
+      window.location.href = "/admin/login/";
+    });
+  </script>
+</BaseLayout>

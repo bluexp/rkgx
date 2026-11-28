@@ -1,0 +1,77 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import RewardsStore, {
+  type GxLedgerEntry,
+  type LedgerEntry,
+  type RedemptionEntry,
+  type RewardItem,
+} from "@/components/RewardsStore";
+import { beijingDate } from "@/lib/points";
+
+const dbUser = Astro.locals.runtime.env.DB_USER;
+const user = Astro.locals.user;
+const today = beijingDate();
+
+const rewardsRes = await dbUser
+  .prepare(
+    `SELECT id, title, subtitle, description, category, points_cost, gx_coins_cost, pay_mode, stock, redeemed_count, requires_shipping, delivery_hint
+     FROM reward_items WHERE is_active = 1 ORDER BY sort_order, gx_coins_cost, points_cost`
+  )
+  .all<RewardItem>();
+
+let ledger: LedgerEntry[] = [];
+let gxLedger: GxLedgerEntry[] = [];
+let redemptions: RedemptionEntry[] = [];
+let todayEarned = 0;
+
+if (user) {
+  const [lRes, gRes, rRes, tRes] = await Promise.all([
+    dbUser
+      .prepare(
+        "SELECT id, event_type, delta, balance_after, title, created_at FROM point_ledger WHERE user_id = ? ORDER BY created_at DESC LIMIT 50"
+      )
+      .bind(user.id)
+      .all<LedgerEntry>(),
+    dbUser
+      .prepare(
+        "SELECT id, event_type, delta, balance_after, title, biz_date, rank_no, created_at FROM gx_coin_ledger WHERE user_id = ? ORDER BY created_at DESC LIMIT 50"
+      )
+      .bind(user.id)
+      .all<GxLedgerEntry>(),
+    dbUser
+      .prepare(
+        "SELECT id, voucher_code, reward_title, points_spent, gx_coins_spent, status, contact_wechat, created_at FROM redemptions WHERE user_id = ? ORDER BY created_at DESC LIMIT 30"
+      )
+      .bind(user.id)
+      .all<RedemptionEntry>(),
+    dbUser
+      .prepare("SELECT COALESCE(SUM(delta), 0) AS total FROM point_ledger WHERE user_id = ? AND biz_date = ? AND delta > 0")
+      .bind(user.id, today)
+      .first<{ total: number }>(),
+  ]);
+  ledger = lRes.results || [];
+  gxLedger = gRes.results || [];
+  redemptions = rRes.results || [];
+  todayEarned = tRes?.total ?? 0;
+}
+---
+
+<BaseLayout title="GX 币商城与学习积分" activeNav="rewards">
+  <section class="wrap section-block">
+    <RewardsStore
+      client:load
+      isLoggedIn={Boolean(user)}
+      initialBalance={user?.pointsBalance ?? 0}
+      initialLifetime={user?.pointsLifetime ?? 0}
+      initialGxBalance={user?.gxCoinsBalance ?? 0}
+      initialGxLifetime={user?.gxCoinsLifetime ?? 0}
+      initialStreak={user?.checkinStreak ?? 0}
+      checkedInToday={Boolean(user && user.lastCheckinDate === today)}
+      todayEarned={todayEarned}
+      rewards={rewardsRes.results || []}
+      ledger={ledger}
+      gxLedger={gxLedger}
+      redemptions={redemptions}
+    />
+  </section>
+</BaseLayout>

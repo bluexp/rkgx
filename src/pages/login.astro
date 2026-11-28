@@ -1,0 +1,32 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import WeChatLoginCard from "@/components/WeChatLoginCard";
+import { isWeChatBrowser, safeNextUrl } from "@/lib/auth";
+
+if (Astro.locals.user) {
+  return Astro.redirect(safeNextUrl(Astro.url.searchParams.get("next")));
+}
+
+const env = Astro.locals.runtime.env;
+const nextUrl = safeNextUrl(Astro.url.searchParams.get("next"));
+const errorCode = Astro.url.searchParams.get("error");
+const inWeChat = isWeChatBrowser(Astro.request.headers.get("user-agent"));
+const accountName = env.WECHAT_OFFICIAL_ACCOUNT_NAME || "信息系统项目管理师";
+const mpOAuthEnabled = Boolean(env.WECHAT_MP_APP_ID && env.WECHAT_MP_APP_SECRET);
+const openQrEnabled = Boolean(env.WECHAT_OPEN_APP_ID && env.WECHAT_OPEN_APP_SECRET);
+---
+
+<BaseLayout title="微信登录" activeNav="me">
+  <section class="wrap" style="padding:48px 18px 64px;">
+    <WeChatLoginCard
+      client:load
+      nextUrl={nextUrl}
+      accountName={accountName}
+      inWeChat={inWeChat}
+      mpOAuthEnabled={mpOAuthEnabled}
+      openQrEnabled={openQrEnabled}
+      devMockEnabled={env.DEV_MOCK_WECHAT === "true"}
+      errorCode={errorCode}
+    />
+  </section>
+</BaseLayout>

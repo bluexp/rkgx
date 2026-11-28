@@ -1,0 +1,73 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+
+const db = Astro.locals.runtime.env.DB_CONTENT;
+const user = Astro.locals.user;
+const isGuest = !user;
+const EXAM_FREE_LIMIT = 3;
+const casesRes = await db
+  .prepare("SELECT id, paper_id, year, term, batch, number, label, topic, parts_count, review_json FROM cases ORDER BY year DESC, term, batch, number")
+  .all<{
+    id: string;
+    paper_id: string;
+    year: number;
+    term: string;
+    batch: number;
+    number: number;
+    label: string;
+    topic: string;
+    parts_count: number;
+    review_json: string | null;
+  }>();
+const rows = casesRes.results || [];
+---
+
+<BaseLayout title="下午案例分析" activeNav="exams">
+  <section class="wrap section-block">
+    <div class="section-head">
+      <div>
+        <h1 class="serif" style="margin:0;font-size:28px;">下午案例分析</h1>
+        <p class="section-sub">共 33 道历年大题 · 先写自己的答题要点，再展开参考答案逐点对照</p>
+      </div>
+      <a href="/exams/" class="btn btn-secondary btn-sm">← 返回题库</a>
+    </div>
+
+    {isGuest && (
+      <div class="guest-preview-bar">
+        <span>未登录仅可免费试看前 {EXAM_FREE_LIMIT} 道案例题，其余案例已置灰，微信免费登录后即可全部解锁。</span>
+        <a href="/login/?next=/exams/cases/" class="btn btn-primary btn-sm">免费登录解锁 →</a>
+      </div>
+    )}
+
+    <div class="grid-3">
+      {rows.map((c, idx) => {
+        const locked = isGuest && idx >= EXAM_FREE_LIMIT;
+        const href = locked ? `/login/?next=${encodeURIComponent(`/exams/cases/${c.id}/`)}` : `/exams/cases/${c.id}/`;
+        return (
+          <a href={href} class:list={["card card-link", { "card-locked": locked }]}>
+            <div class="card-kicker">
+              <span class="mono tabular">
+                {c.year}年{c.term}半年{c.batch ? `第${c.batch}批` : ""}
+              </span>
+              {locked ? (
+                <span class="badge badge-muted">🔒 登录后查看</span>
+              ) : c.review_json ? (
+                <span class="badge badge-ok">附计算过程</span>
+              ) : (
+                <span class="badge badge-muted">{c.parts_count} 小问</span>
+              )}
+            </div>
+            <h2 class="card-title">{c.topic}</h2>
+            <p class="card-desc">{c.label}</p>
+            <div class="card-foot">
+              <span>共 {c.parts_count} 小问</span>
+              <span style={`color:${locked ? "var(--ink-muted)" : "var(--brand)"};font-weight:600;`}>
+                {locked ? "登录解锁 →" : "做这道题 →"}
+              </span>
+            </div>
+          </a>
+        );
+      })}
+    </div>
+  </section>
+</BaseLayout>

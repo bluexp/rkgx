@@ -1,0 +1,2411 @@
+import { Hono } from "hono";
+import { z } from "zod";
+import {
+  OAUTH_STATE_COOKIE,
+  SESSION_COOKIE,
+  buildClearSessionCookie,
+  buildSessionCookie,
+  createSessionForUserId,
+  getSessionUser,
+  hashPassword,
+  isWeChatBrowser,
+  parseCookieHeader,
+  randomHex,
+  safeNextUrl,
+  sha256Hex,
+  timingSafeEqual,
+  upsertWeChatUserAndCreateSession,
+  verifyPassword,
+} from "@/lib/auth";
+import {
+  POINT_RULES,
+  awardPoints,
+  beijingDate,
+  checkAndAwardDailyGoal,
+  performDailyCheckin,
+  redeemReward,
+} from "@/lib/points";
+import { adjustUserGxCoins, settleDailyTop5GxCoins } from "@/lib/gx-coins";
+import { invalidateLocalContentCache } from "@/lib/cache";
+
+type Bindings = {
+  DB_CONTENT: D1Database;
+  DB_USER: D1Database;
+  MEDIA_PUBLIC: R2Bucket;
+  SITE_ORIGIN: string;
+  CONTENT_VERSION: string;
+  DEV_MOCK_WECHAT?: string;
+  WECHAT_MP_APP_ID?: string;
+  WECHAT_MP_APP_SECRET?: string;
+  WECHAT_OPEN_APP_ID?: string;
+  WECHAT_OPEN_APP_SECRET?: string;
+  WECHAT_CALLBACK_TOKEN?: string;
+};
+
+const app = new Hono<{ Bindings: Bindings }>().basePath("/api");
+
+// Health & content stats (reads synced versions live from site_meta)
+app.get("/v1/health", async (c) => {
+  const [articles, questions, cases, metaRows] = await Promise.all([
+    c.env.DB_CONTENT.prepare("SELECT count(*) AS cnt FROM articles").first<{ cnt: number }>(),
+    c.env.DB_CONTENT.prepare("SELECT count(*) AS cnt FROM questions").first<{ cnt: number }>(),
+    c.env.DB_CONTENT.prepare("SELECT count(*) AS cnt FROM cases").first<{ cnt: number }>(),
+    c.env.DB_CONTENT.prepare(
+      "SELECT key, value FROM site_meta WHERE key IN ('study_version', 'notes_version', 'exam_bank_version', 'release_date')"
+    ).all<{ key: string; value: string }>(),
+  ]);
+  const meta = Object.fromEntries((metaRows.results || []).map((r) => [r.key, r.value]));
+  const versions = {
+    study: meta.study_version || "1.0.3",
+    notes: meta.notes_version || "1.0.3",
+    examBank: meta.exam_bank_version || "1.0.1",
+    releaseDate: meta.release_date || "2026-11-27",
+  };
+  return c.json({
+    ok: true,
+    site: c.env.SITE_ORIGIN || "https://rkgx.cc",
+    contentVersion: `${versions.releaseDate} · 笔记 v${versions.study} / 改写 v${versions.notes} / 题库 v${versions.examBank}`,
+    versions,
+    counts: {
+      articles: articles?.cnt ?? 0,
+      questions: questions?.cnt ?? 0,
+      cases: cases?.cnt ?? 0,
+    },
+  });
+});
+
+// ============================================================
+// 1. WeChat-Only Auth Endpoints
+// ============================================================
+
+app.get("/v1/auth/me", async (c) => {
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const inWeChat = isWeChatBrowser(c.req.header("user-agent") || null);
+  return c.json({
+    authenticated: Boolean(user),
+    user,
+    capabilities: {
+      inWeChat,
+      mpOAuthEnabled: Boolean(c.env.WECHAT_MP_APP_ID && c.env.WECHAT_MP_APP_SECRET),
+      openQrEnabled: Boolean(c.env.WECHAT_OPEN_APP_ID && c.env.WECHAT_OPEN_APP_SECRET),
+      mpCodeEnabled: true,
+      devMockEnabled: c.env.DEV_MOCK_WECHAT === "true",
+    },
+  });
+});
+
+// Redirect to WeChat OAuth2 (MP in WeChat browser / Open Platform QR on desktop)
+app.get("/v1/auth/wechat/start", (c) => {
+  const mode = c.req.query("mode") || (isWeChatBrowser(c.req.header("user-agent") || null) ? "mp" : "open");
+  const next = safeNextUrl(c.req.query("next"));
+  const origin = new URL(c.req.url).origin;
+  const secure = origin.startsWith("https://");
+
+  const stateNonce = randomHex(16);
+  const statePayload = `${stateNonce}:${encodeURIComponent(next)}`;
+  const stateCookie = [
+    `${OAUTH_STATE_COOKIE}=${encodeURIComponent(statePayload)}`,
+    "Path=/api/v1/auth/wechat",
+    "HttpOnly",
+    "SameSite=Lax",
+    "Max-Age=300",
+    ...(secure ? ["Secure"] : []),
+  ].join("; ");
+
+  const redirectUri = encodeURIComponent(`${origin}/api/v1/auth/wechat/callback?mode=${mode}`);
+
+  if (mode === "mp" && c.env.WECHAT_MP_APP_ID) {
+    const authUrl =
+      `https://open.weixin.qq.com/connect/oauth2/authorize` +
+      `?appid=${encodeURIComponent(c.env.WECHAT_MP_APP_ID)}` +
+      `&redirect_uri=${redirectUri}` +
+      `&response_type=code&scope=snsapi_userinfo&state=${encodeURIComponent(stateNonce)}#wechat_redirect`;
+    return new Response(null, {
+      status: 302,
+      headers: { Location: authUrl, "Set-Cookie": stateCookie, "Cache-Control": "no-store" },
+    });
+  }
+
+  if (mode === "open" && c.env.WECHAT_OPEN_APP_ID) {
+    const authUrl =
+      `https://open.weixin.qq.com/connect/qrconnect` +
+      `?appid=${encodeURIComponent(c.env.WECHAT_OPEN_APP_ID)}` +
+      `&redirect_uri=${redirectUri}` +
+      `&response_type=code&scope=snsapi_login&state=${encodeURIComponent(stateNonce)}#wechat_redirect`;
+    return new Response(null, {
+      status: 302,
+      headers: { Location: authUrl, "Set-Cookie": stateCookie, "Cache-Control": "no-store" },
+    });
+  }
+
+  return c.json(
+    {
+      error: "wechat_not_configured",
+      message: "微信开放平台或服务号密钥尚未配置，请使用公众号验证码登录或完成 Secrets 配置。",
+    },
+    503
+  );
+});
+
+// WeChat OAuth2 Callback (MP + Open Platform)
+app.get("/v1/auth/wechat/callback", async (c) => {
+  const code = c.req.query("code");
+  const state = c.req.query("state");
+  const mode = c.req.query("mode") === "mp" ? "mp" : "open";
+  const cookies = parseCookieHeader(c.req.header("cookie") || null);
+  const stored = cookies[OAUTH_STATE_COOKIE] || "";
+  const [expectedNonce, encodedNext] = stored.split(":", 2);
+  const next = safeNextUrl(encodedNext ? decodeURIComponent(encodedNext) : "/");
+
+  if (!code || !state || !expectedNonce || !timingSafeEqual(state, expectedNonce)) {
+    return c.redirect(`/login/?error=invalid_state`);
+  }
+
+  const appId = mode === "mp" ? c.env.WECHAT_MP_APP_ID : c.env.WECHAT_OPEN_APP_ID;
+  const appSecret = mode === "mp" ? c.env.WECHAT_MP_APP_SECRET : c.env.WECHAT_OPEN_APP_SECRET;
+  if (!appId || !appSecret) {
+    return c.redirect(`/login/?error=wechat_not_configured`);
+  }
+
+  const tokenUrl =
+    `https://api.weixin.qq.com/sns/oauth2/access_token` +
+    `?appid=${encodeURIComponent(appId)}&secret=${encodeURIComponent(appSecret)}` +
+    `&code=${encodeURIComponent(code)}&grant_type=authorization_code`;
+  const tokenRes = await fetch(tokenUrl);
+  const tokenJson = (await tokenRes.json()) as {
+    access_token?: string;
+    openid?: string;
+    unionid?: string;
+    errcode?: number;
+  };
+
+  if (!tokenJson.openid || !tokenJson.access_token) {
+    return c.redirect(`/login/?error=wechat_token_failed`);
+  }
+
+  let nickname = "";
+  let avatarUrl = "";
+  let unionid = tokenJson.unionid || null;
+
+  try {
+    const infoRes = await fetch(
+      `https://api.weixin.qq.com/sns/userinfo?access_token=${encodeURIComponent(tokenJson.access_token)}&openid=${encodeURIComponent(tokenJson.openid)}&lang=zh_CN`
+    );
+    const info = (await infoRes.json()) as { nickname?: string; headimgurl?: string; unionid?: string };
+    if (info.nickname) nickname = info.nickname;
+    if (info.headimgurl) avatarUrl = info.headimgurl.replace(/^http:\/\//, "https://");
+    if (info.unionid) unionid = info.unionid;
+  } catch {
+    // Fallback to openid-only profile if userinfo fetch fails
+  }
+
+  const { sessionToken } = await upsertWeChatUserAndCreateSession(c.env.DB_USER, {
+    provider: mode === "mp" ? "mp_oauth" : "open_qr",
+    openid: tokenJson.openid,
+    unionid,
+    nickname,
+    avatarUrl,
+    userAgent: c.req.header("user-agent") || "",
+  });
+
+  const secure = new URL(c.req.url).protocol === "https:";
+  const headers = new Headers({ Location: next, "Cache-Control": "no-store" });
+  headers.append("Set-Cookie", buildSessionCookie(sessionToken, secure));
+  headers.append(
+    "Set-Cookie",
+    `${OAUTH_STATE_COOKIE}=; Path=/api/v1/auth/wechat; HttpOnly; SameSite=Lax; Max-Age=0`
+  );
+  return new Response(null, { status: 302, headers });
+});
+
+// Official Account 6-digit reply-code generator
+app.post("/v1/auth/wechat/code/create", async (c) => {
+  const bytes = new Uint8Array(4);
+  crypto.getRandomValues(bytes);
+  const num = ((bytes[0] << 16) | (bytes[1] << 8) | bytes[2]) % 900000 + 100000;
+  const code = String(num);
+  const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+
+  await c.env.DB_USER.prepare(
+    `INSERT OR REPLACE INTO wechat_login_codes (code, status, expires_at, created_at)
+     VALUES (?, 'pending', ?, datetime('now'))`
+  )
+    .bind(code, expiresAt)
+    .run();
+
+  return c.json({ code, expiresAt, expiresInSeconds: 300 });
+});
+
+// Poll status of 6-digit Official Account reply-code
+app.post("/v1/auth/wechat/code/poll", async (c) => {
+  const body = await c.req.json<{ code?: string }>().catch(() => ({ code: "" }));
+  const code = (body.code || "").trim();
+  if (!/^\d{6}$/.test(code)) return c.json({ status: "invalid" }, 400);
+
+  const nowIso = new Date().toISOString();
+  const row = await c.env.DB_USER.prepare(
+    `SELECT code, status, openid, nickname, expires_at FROM wechat_login_codes WHERE code = ?`
+  )
+    .bind(code)
+    .first<{ code: string; status: string; openid: string | null; nickname: string | null; expires_at: string }>();
+
+  if (!row || row.expires_at <= nowIso) {
+    return c.json({ status: "expired" });
+  }
+  if (row.status === "pending") {
+    return c.json({ status: "pending" });
+  }
+  if (row.status === "verified" && row.openid) {
+    await c.env.DB_USER.prepare("UPDATE wechat_login_codes SET status = 'consumed' WHERE code = ?")
+      .bind(code)
+      .run();
+    const { user, sessionToken } = await upsertWeChatUserAndCreateSession(c.env.DB_USER, {
+      provider: "mp_code",
+      openid: row.openid,
+      nickname: row.nickname || undefined,
+      userAgent: c.req.header("user-agent") || "",
+    });
+    const secure = new URL(c.req.url).protocol === "https:";
+    return new Response(JSON.stringify({ status: "authenticated", user }), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Set-Cookie": buildSessionCookie(sessionToken, secure),
+      },
+    });
+  }
+  return c.json({ status: "consumed" });
+});
+
+// WeChat Official Account Server Callback (GET verify + POST XML message for 6-digit login code)
+app.get("/v1/auth/wechat/mp-webhook", async (c) => {
+  const token = c.env.WECHAT_CALLBACK_TOKEN;
+  const signature = c.req.query("signature") || "";
+  const timestamp = c.req.query("timestamp") || "";
+  const nonce = c.req.query("nonce") || "";
+  const echostr = c.req.query("echostr") || "";
+  if (!token) return c.text("token_not_configured", 503);
+
+  const joined = [token, timestamp, nonce].sort().join("");
+  const data = new TextEncoder().encode(joined);
+  const hash = await crypto.subtle.digest("SHA-1", data);
+  const expected = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
+  if (!timingSafeEqual(expected, signature)) return c.text("invalid_signature", 403);
+  return c.text(echostr);
+});
+
+app.post("/v1/auth/wechat/mp-webhook", async (c) => {
+  const token = c.env.WECHAT_CALLBACK_TOKEN;
+  const signature = c.req.query("signature") || "";
+  const timestamp = c.req.query("timestamp") || "";
+  const nonce = c.req.query("nonce") || "";
+  if (!token) return c.text("success");
+
+  const joined = [token, timestamp, nonce].sort().join("");
+  const hash = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(joined));
+  const expected = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
+  if (!timingSafeEqual(expected, signature)) return c.text("invalid_signature", 403);
+
+  const xml = await c.req.text();
+  const fromUser = xml.match(/<FromUserName><!\[CDATA\[([^\]]+)\]\]><\/FromUserName>/)?.[1];
+  const toUser = xml.match(/<ToUserName><!\[CDATA\[([^\]]+)\]\]><\/ToUserName>/)?.[1];
+  const msgType = xml.match(/<MsgType><!\[CDATA\[([^\]]+)\]\]><\/MsgType>/)?.[1];
+  const eventType = xml.match(/<Event><!\[CDATA\[([^\]]+)\]\]><\/Event>/)?.[1];
+  const content = xml.match(/<Content><!\[CDATA\[([^\]]+)\]\]><\/Content>/)?.[1]?.trim();
+
+  function buildWeChatTextReply(text: string) {
+    const replyXml = `<xml><ToUserName><![CDATA[${fromUser}]]></ToUserName><FromUserName><![CDATA[${toUser}]]></FromUserName><CreateTime>${Math.floor(Date.now() / 1000)}</CreateTime><MsgType><![CDATA[text]]></MsgType><Content><![CDATA[${text}]]></Content></xml>`;
+    return new Response(replyXml, { headers: { "Content-Type": "application/xml; charset=utf-8" } });
+  }
+
+  const origin = c.env.SITE_ORIGIN || "https://rkgx.cc";
+
+  if (fromUser && toUser && msgType === "event" && eventType === "subscribe") {
+    return buildWeChatTextReply(
+      `欢迎关注「信息系统项目管理师」，祝你高项备考顺利！\n\n免费在线自学站：${origin}\n包含 120 篇学习笔记、402 篇教材改写版、历年真题、下午案例分析与错题复习。\n\n【如何登录】\n打开 ${origin}/login/ ，把网页上显示的 6 位数字发到这里，网页就会自动登录。`
+    );
+  }
+
+  if (fromUser && toUser && msgType === "event" && eventType === "SCAN") {
+    return buildWeChatTextReply(
+      `欢迎回来！请直接回复 ${origin}/login/ 网页上最新的 6 位数字，系统将在 2 秒内自动完成登录。`
+    );
+  }
+
+  if (
+    fromUser &&
+    toUser &&
+    content &&
+    (/(登录|登陆|验证码|扫码|怎么登|注册|密码|rkgx)/i.test(content) || /^(1|网站|网址|学习|刷题)$/.test(content))
+  ) {
+    return buildWeChatTextReply(
+      `登录很简单，分 3 步：\n\n1. 打开 ${origin}/login/\n2. 查看网页上显示的最新 6 位数字\n3. 把这 6 位数字发到本对话框，网页自动登录\n\n同一浏览器登录一次可保持 180 天免登；登录后也可在「个人中心」设置账号密码，方便在电脑上直接登录。`
+    );
+  }
+
+  if (fromUser && toUser && content && /^\d{6}$/.test(content)) {
+    const res = await c.env.DB_USER.prepare(
+      `UPDATE wechat_login_codes
+       SET status = 'verified', openid = ?
+       WHERE code = ? AND status = 'pending' AND expires_at > datetime('now')`
+    )
+      .bind(fromUser, content)
+      .run();
+
+    const reply =
+      (res.meta?.changes ?? 0) > 0
+        ? `✅ ${content} 验证成功，请返回网页（2 秒内自动登录）。\n下次登录：\n• 同一浏览器 180 天免登\n• 换设备或重登时，直接发送网页最新 6 位数字即可 注：每次扫码都需要输入6位数字哦`
+        : `⚠️ ${content} 已失效，请发送网页上最新的 6 位数字重新登录。`;
+
+    return buildWeChatTextReply(reply);
+  }
+
+  if (fromUser && toUser && msgType === "text" && content) {
+    return buildWeChatTextReply(
+      `留言已收到！\n\n• 自学站：${origin}\n• 登录：打开 ${origin}/login/ 发送网页上的 6 位数字\n• 题目提问或反馈：${origin}/messages/?tab=tickets`
+    );
+  }
+  return c.text("success");
+});
+
+// Local Development Mock WeChat Login (STRICTLY disabled unless DEV_MOCK_WECHAT === 'true')
+app.post("/v1/auth/wechat/dev-login", async (c) => {
+  if (c.env.DEV_MOCK_WECHAT !== "true") {
+    return c.json({ error: "forbidden" }, 403);
+  }
+  const body = (await c.req.json().catch(() => ({}))) as { nickname?: string };
+  const nickname = (body.nickname || "高项备考测试号").trim().slice(0, 24);
+  const { user, sessionToken } = await upsertWeChatUserAndCreateSession(c.env.DB_USER, {
+    provider: "dev_mock",
+    openid: "dev_mock_openid_001",
+    unionid: "dev_mock_unionid_001",
+    nickname,
+    userAgent: c.req.header("user-agent") || "",
+  });
+  const secure = new URL(c.req.url).protocol === "https:";
+  return new Response(JSON.stringify({ ok: true, user }), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Set-Cookie": buildSessionCookie(sessionToken, secure),
+    },
+  });
+});
+
+app.post("/v1/auth/logout", async (c) => {
+  const cookies = parseCookieHeader(c.req.header("cookie") || null);
+  const token = cookies[SESSION_COOKIE];
+  if (token) {
+    const hash = await sha256Hex(token);
+    await c.env.DB_USER.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(hash).run();
+  }
+  const secure = new URL(c.req.url).protocol === "https:";
+  return new Response(JSON.stringify({ ok: true }), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Set-Cookie": buildClearSessionCookie(secure),
+    },
+  });
+});
+
+const ProfileSchema = z.object({
+  nickname: z.string().trim().min(1, "昵称不能为空").max(20, "昵称最多 20 字"),
+  targetExam: z.string().trim().min(2).max(24),
+  dailyGoal: z.number().int().min(5).max(100),
+});
+
+app.post("/v1/me/profile", async (c) => {
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  if (!user) return c.json({ error: "auth_required" }, 401);
+  const parsed = ProfileSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json({ error: parsed.error.issues[0]?.message || "资料格式有误" }, 400);
+  }
+  const { nickname, targetExam, dailyGoal } = parsed.data;
+  const nicknameChanged = nickname !== user.nickname;
+  const targetExamChanged = targetExam !== user.targetExam;
+  const dailyGoalChanged = dailyGoal !== user.dailyGoal;
+
+  await c.env.DB_USER.prepare(
+    `UPDATE users SET nickname = ?, target_exam = ?, daily_goal = ?, updated_at = datetime('now') WHERE id = ?`
+  )
+    .bind(nickname, targetExam, dailyGoal, user.id)
+    .run();
+
+  const rewards: Array<{ key: string; label: string; points: number }> = [];
+  let latestBalance = user.pointsBalance;
+
+  if (nicknameChanged) {
+    const res = await awardPoints(c.env.DB_USER, {
+      userId: user.id,
+      eventType: "profile",
+      eventKey: "profile:nickname",
+      points: POINT_RULES.PROFILE_NICKNAME,
+      title: "首次修改个人昵称",
+    });
+    latestBalance = res.balance;
+    if (res.awarded > 0) {
+      rewards.push({ key: "nickname", label: "首次修改昵称", points: res.awarded });
+    }
+  }
+
+  if (targetExamChanged) {
+    const res = await awardPoints(c.env.DB_USER, {
+      userId: user.id,
+      eventType: "profile",
+      eventKey: "profile:target_exam",
+      points: POINT_RULES.PROFILE_TARGET_EXAM,
+      title: "首次修改目标考期",
+    });
+    latestBalance = res.balance;
+    if (res.awarded > 0) {
+      rewards.push({ key: "targetExam", label: "首次修改目标考期", points: res.awarded });
+    }
+  }
+
+  if (dailyGoalChanged) {
+    const res = await awardPoints(c.env.DB_USER, {
+      userId: user.id,
+      eventType: "profile",
+      eventKey: "profile:daily_goal",
+      points: POINT_RULES.PROFILE_DAILY_GOAL,
+      title: "首次修改每日目标",
+    });
+    latestBalance = res.balance;
+    if (res.awarded > 0) {
+      rewards.push({ key: "dailyGoal", label: "首次修改每日目标", points: res.awarded });
+    }
+  }
+
+  const pointsAwarded = rewards.reduce((sum, r) => sum + r.points, 0);
+
+  return c.json({
+    ok: true,
+    pointsAwarded,
+    rewards,
+    user: { ...user, nickname, targetExam, dailyGoal, pointsBalance: latestBalance },
+  });
+});
+
+// ============================================================
+// 2. Learning Attempts & Spaced Repetition (Day +1 / Day +7)
+// ============================================================
+
+const AttemptSchema = z.object({
+  idempotencyKey: z.string().min(8).max(80),
+  questionId: z.string().min(3).max(80),
+  selectedAnswer: z.string().min(1).max(32),
+  isGuessed: z.boolean().optional().default(false),
+  viewedSolution: z.boolean().optional().default(false),
+  durationMs: z.number().int().min(0).max(3600000).optional().default(0),
+});
+
+app.post("/v1/attempts", async (c) => {
+  const parsed = AttemptSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json({ error: "invalid_payload", issues: parsed.error.issues }, 400);
+  }
+  const input = parsed.data;
+  const question = await c.env.DB_CONTENT.prepare(
+    `SELECT id, bank_type, chapter_code, section_code, answer, explanation,
+            textbook_print_page, is_scorable, review_status, content_version, sources_json
+     FROM questions WHERE id = ? LIMIT 1`
+  )
+    .bind(input.questionId)
+    .first<{
+      id: string;
+      bank_type: string;
+      chapter_code: string | null;
+      section_code: string;
+      answer: string;
+      explanation: string;
+      textbook_print_page: number | null;
+      is_scorable: number;
+      review_status: string;
+      content_version: number;
+      sources_json: string;
+    }>();
+
+  if (!question) return c.json({ error: "question_not_found" }, 404);
+
+  const normalizedSelected = input.selectedAnswer.trim().toUpperCase();
+  const normalizedCorrect = question.answer.trim().toUpperCase();
+  const isCorrect = question.is_scorable ? normalizedSelected === normalizedCorrect : true;
+
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  let persisted = false;
+  let nextReviewDue: string | null = null;
+  let pointsAwarded = 0;
+  let pointsBalance: number | null = user?.pointsBalance ?? null;
+  const pointsReasons: string[] = [];
+
+  if (user) {
+    const attemptId = `att_${randomHex(10)}`;
+    const now = new Date();
+    const nowIso = now.toISOString();
+
+    await c.env.DB_USER.prepare(
+      `INSERT OR IGNORE INTO attempts (
+        id, idempotency_key, user_id, question_id, bank_type, chapter_code, section_code,
+        question_version, selected_answer, correct_answer, is_correct, is_guessed,
+        viewed_solution, duration_ms, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+      .bind(
+        attemptId,
+        input.idempotencyKey,
+        user.id,
+        question.id,
+        question.bank_type,
+        question.chapter_code || "",
+        question.section_code || "",
+        question.content_version,
+        normalizedSelected,
+        normalizedCorrect,
+        isCorrect ? 1 : 0,
+        input.isGuessed ? 1 : 0,
+        input.viewedSolution ? 1 : 0,
+        input.durationMs,
+        nowIso
+      )
+      .run();
+
+    persisted = true;
+
+    let passedDueReview = false;
+    // Update spaced repetition queue (Day +1 if wrong/guessed/viewed-first, Day +7 if stage 1 passed, Stage 3 mastered if stage 2 passed)
+    if (question.is_scorable) {
+      const existing = await c.env.DB_USER.prepare(
+        "SELECT stage, wrong_count, due_at FROM review_queue WHERE user_id = ? AND question_id = ?"
+      )
+        .bind(user.id, question.id)
+        .first<{ stage: number; wrong_count: number; due_at: string }>();
+
+      const needsReview = !isCorrect || input.isGuessed || input.viewedSolution;
+      if (needsReview) {
+        const due = new Date(now.getTime() + 24 * 3600 * 1000).toISOString();
+        nextReviewDue = due;
+        const reason = !isCorrect ? "wrong" : input.isGuessed ? "guessed" : "viewed";
+        await c.env.DB_USER.prepare(
+          `INSERT INTO review_queue (user_id, question_id, chapter_code, section_code, stage, reason, due_at, last_reviewed_at, wrong_count, created_at)
+           VALUES (?, ?, ?, ?, 1, ?, ?, ?, 1, ?)
+           ON CONFLICT(user_id, question_id) DO UPDATE SET
+             stage = 1,
+             reason = excluded.reason,
+             due_at = excluded.due_at,
+             last_reviewed_at = excluded.last_reviewed_at,
+             wrong_count = review_queue.wrong_count + 1`
+        )
+          .bind(user.id, question.id, question.chapter_code || "", question.section_code || "", reason, due, nowIso, nowIso)
+          .run();
+      } else if (existing) {
+        if (existing.stage < 3 && existing.due_at <= nowIso) {
+          passedDueReview = true;
+        }
+        const nextStage = existing.stage < 2 ? 2 : 3;
+        const days = nextStage === 2 ? 7 : 30;
+        const due = new Date(now.getTime() + days * 24 * 3600 * 1000).toISOString();
+        nextReviewDue = nextStage === 2 ? due : null;
+        await c.env.DB_USER.prepare(
+          `UPDATE review_queue SET stage = ?, due_at = ?, last_reviewed_at = ? WHERE user_id = ? AND question_id = ?`
+        )
+          .bind(nextStage, due, nowIso, user.id, question.id)
+          .run();
+      }
+    }
+
+    // Award learning points (skip if learner clicked "view solution" without answering)
+    if (!input.viewedSolution) {
+      if (passedDueReview) {
+        const rev = await awardPoints(c.env.DB_USER, {
+          userId: user.id,
+          eventType: "review_pass",
+          eventKey: `review_pass:${question.id}:${beijingDate()}`,
+          points: POINT_RULES.REVIEW_PASS,
+          title: `通过错题复测：${question.id}`,
+        });
+        if (rev.awarded > 0) {
+          pointsAwarded += rev.awarded;
+          pointsBalance = rev.balance;
+          pointsReasons.push(`错题复测通过 +${rev.awarded}`);
+        }
+      } else {
+        const pts = isCorrect ? POINT_RULES.ATTEMPT_CORRECT : POINT_RULES.ATTEMPT_WRONG;
+        const attPt = await awardPoints(c.env.DB_USER, {
+          userId: user.id,
+          eventType: "attempt",
+          eventKey: `attempt:${question.id}`,
+          points: pts,
+          title: isCorrect ? `独立答对题目：${question.id}` : `完成题目练习：${question.id}`,
+          dailyCap: POINT_RULES.ATTEMPT_DAILY_CAP,
+        });
+        if (attPt.awarded > 0) {
+          pointsAwarded += attPt.awarded;
+          pointsBalance = attPt.balance;
+          pointsReasons.push(isCorrect ? `首次答对 +${attPt.awarded}` : `认真作答 +${attPt.awarded}`);
+        }
+      }
+
+      const goalBonus = await checkAndAwardDailyGoal(c.env.DB_USER, user.id, user.dailyGoal);
+      if (goalBonus > 0) {
+        pointsAwarded += goalBonus;
+        pointsBalance = (pointsBalance ?? user.pointsBalance) + goalBonus;
+        pointsReasons.push(`达成每日目标 +${goalBonus}`);
+      }
+    }
+  }
+
+  return c.json({
+    ok: true,
+    persisted,
+    isScorable: Boolean(question.is_scorable),
+    isCorrect,
+    correctAnswer: normalizedCorrect,
+    explanation: question.explanation,
+    reviewStatus: question.review_status,
+    textbookSection: question.section_code,
+    textbookPrintPage: question.textbook_print_page,
+    sources: JSON.parse(question.sources_json || "[]"),
+    nextReviewDue,
+    pointsAwarded,
+    pointsBalance,
+    pointsReasons,
+  });
+});
+
+// Toggle "猜对" flag on latest attempt
+app.post("/v1/attempts/mark-guessed", async (c) => {
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  if (!user) return c.json({ error: "auth_required" }, 401);
+  const body = (await c.req.json().catch(() => ({}))) as {
+    questionId?: string;
+    chapterCode?: string;
+    sectionCode?: string;
+  };
+  if (!body.questionId) return c.json({ error: "missing_question_id" }, 400);
+
+  const nowIso = new Date().toISOString();
+  const due = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+  await c.env.DB_USER.prepare(
+    `INSERT INTO review_queue (user_id, question_id, chapter_code, section_code, stage, reason, due_at, last_reviewed_at, wrong_count, created_at)
+     VALUES (?, ?, ?, ?, 1, 'guessed', ?, ?, 1, ?)
+     ON CONFLICT(user_id, question_id) DO UPDATE SET stage = 1, reason = 'guessed', due_at = excluded.due_at, last_reviewed_at = excluded.last_reviewed_at`
+  )
+    .bind(user.id, body.questionId, body.chapterCode || "", body.sectionCode || "", due, nowIso, nowIso)
+    .run();
+
+  return c.json({ ok: true, dueAt: due });
+});
+
+// Case study draft auto-save & retrieval
+app.get("/v1/drafts/:targetType/:targetId", async (c) => {
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  if (!user) return c.json({ drafts: [] });
+  const targetType = c.req.param("targetType");
+  const targetId = c.req.param("targetId");
+  const rows = await c.env.DB_USER.prepare(
+    `SELECT part_no, content, self_score, self_notes, updated_at
+     FROM drafts WHERE user_id = ? AND target_type = ? AND target_id = ? ORDER BY part_no`
+  )
+    .bind(user.id, targetType, targetId)
+    .all();
+  return c.json({ drafts: rows.results || [] });
+});
+
+const DraftSchema = z.object({
+  targetType: z.enum(["case", "essay"]),
+  targetId: z.string().min(2).max(80),
+  partNo: z.number().int().min(0).max(20),
+  content: z.string().max(20000),
+  selfScore: z.number().int().min(0).max(100).nullable().optional(),
+  selfNotes: z.string().max(2000).optional().default(""),
+});
+
+app.post("/v1/drafts", async (c) => {
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  if (!user) return c.json({ error: "auth_required", message: "请先微信登录以云端保存草稿" }, 401);
+  const parsed = DraftSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "invalid_payload" }, 400);
+
+  const d = parsed.data;
+  const nowIso = new Date().toISOString();
+  await c.env.DB_USER.prepare(
+    `INSERT INTO drafts (user_id, target_type, target_id, part_no, content, self_score, self_notes, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(user_id, target_type, target_id, part_no) DO UPDATE SET
+       content = excluded.content,
+       self_score = excluded.self_score,
+       self_notes = excluded.self_notes,
+       updated_at = excluded.updated_at`
+  )
+    .bind(user.id, d.targetType, d.targetId, d.partNo, d.content, d.selfScore ?? null, d.selfNotes, nowIso)
+    .run();
+
+  let pointsAwarded = 0;
+  let pointsBalance = user.pointsBalance;
+  if (d.content.trim().length >= 30) {
+    const ptRes = await awardPoints(c.env.DB_USER, {
+      userId: user.id,
+      eventType: "case_draft",
+      eventKey: `case_draft:${d.targetType}:${d.targetId}`,
+      points: POINT_RULES.CASE_DRAFT,
+      title: `撰写案例分析草稿：${d.targetId}`,
+    });
+    pointsAwarded = ptRes.awarded;
+    pointsBalance = ptRes.balance;
+  }
+
+  return c.json({ ok: true, updatedAt: nowIso, pointsAwarded, pointsBalance });
+});
+
+// ============================================================
+// 3. Global Full-Text Search (SQLite FTS5 trigram)
+// ============================================================
+
+app.get("/v1/search", async (c) => {
+  const raw = (c.req.query("q") || "").trim();
+  const typeFilter = (c.req.query("type") || "").trim();
+  if (raw.length < 2 || raw.length > 60) {
+    return c.json({ query: raw, results: [] });
+  }
+
+  // Escape FTS5 phrase safely
+  const safeQuery = `"${raw.replace(/"/g, '""')}"`;
+
+  try {
+    let sql = `SELECT entity_type, entity_id, url, title, subtitle,
+                      snippet(search_index, 5, '<mark>', '</mark>', '…', 24) AS excerpt
+               FROM search_index
+               WHERE search_index MATCH ?`;
+    const params: string[] = [safeQuery];
+    if (typeFilter && ["study", "notes", "blog", "question", "case"].includes(typeFilter)) {
+      sql += " AND entity_type = ?";
+      params.push(typeFilter);
+    }
+    sql += " LIMIT 30";
+
+    const rows = await c.env.DB_CONTENT.prepare(sql).bind(...params).all();
+    return c.json({ query: raw, results: rows.results || [] });
+  } catch {
+    // Fallback LIKE for 2-char Chinese queries (trigram requires >= 3 chars)
+    const like = `%${raw}%`;
+    const [artRows, qRows] = await Promise.all([
+      c.env.DB_CONTENT.prepare(
+        `SELECT series AS entity_type, id AS entity_id,
+                '/' || series || '/' || slug || '/' AS url,
+                title, chapter_path AS subtitle, substr(summary, 1, 90) AS excerpt
+         FROM articles WHERE title LIKE ? OR summary LIKE ? OR subject LIKE ? LIMIT 15`
+      )
+        .bind(like, like, like)
+        .all(),
+      c.env.DB_CONTENT.prepare(
+        `SELECT 'question' AS entity_type, id AS entity_id,
+                '/exams/questions/' || id || '/' AS url,
+                substr(stem, 1, 60) AS title,
+                source_label AS subtitle,
+                substr(explanation, 1, 90) AS excerpt
+         FROM questions WHERE stem LIKE ? OR explanation LIKE ? LIMIT 15`
+      )
+        .bind(like, like)
+        .all(),
+    ]);
+    return c.json({
+      query: raw,
+      results: [...(artRows.results || []), ...(qRows.results || [])],
+    });
+  }
+});
+
+// ============================================================
+// 4. Article Reading Stats & Errata Feedback
+// ============================================================
+
+app.post("/v1/articles/:id/view", async (c) => {
+  const articleId = c.req.param("id").trim().slice(0, 80);
+  if (!articleId) return c.json({ error: "invalid_id" }, 400);
+
+  const art = await c.env.DB_CONTENT.prepare(
+    "SELECT id, series, title, subject FROM articles WHERE id = ? LIMIT 1"
+  )
+    .bind(articleId)
+    .first<{ id: string; series: string; title: string; subject: string }>();
+  if (!art) return c.json({ error: "not_found" }, 404);
+
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const ip = c.req.header("cf-connecting-ip") || c.req.header("x-forwarded-for") || "anon";
+  const ua = (c.req.header("user-agent") || "").slice(0, 120);
+  const visitorKey = user
+    ? `u:${user.id}`
+    : `g:${(await sha256Hex(`${ip}|${ua}`)).slice(0, 16)}`;
+
+  const recentRow = await c.env.DB_USER.prepare(
+    `SELECT id FROM article_view_logs
+     WHERE article_id = ? AND visitor_key = ? AND created_at >= datetime('now', '-30 minutes')
+     LIMIT 1`
+  )
+    .bind(art.id, visitorKey)
+    .first();
+
+  const displayTitle = art.subject || art.title;
+
+  if (!recentRow) {
+    const priorRow = await c.env.DB_USER.prepare(
+      `SELECT id FROM article_view_logs WHERE article_id = ? AND visitor_key = ? LIMIT 1`
+    )
+      .bind(art.id, visitorKey)
+      .first();
+    const isNewReader = priorRow ? 0 : 1;
+    const logId = `vw_${randomHex(8)}`;
+
+    await c.env.DB_USER.batch([
+      c.env.DB_USER.prepare(
+        `INSERT INTO article_view_logs (id, article_id, series, title, user_id, visitor_key, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, datetime('now'))`
+      ).bind(logId, art.id, art.series, displayTitle, user?.id || null, visitorKey),
+      c.env.DB_USER.prepare(
+        `INSERT INTO article_stats (article_id, series, title, view_count, unique_readers, last_viewed_at)
+         VALUES (?, ?, ?, 1, ?, datetime('now'))
+         ON CONFLICT(article_id) DO UPDATE SET
+           series = excluded.series,
+           title = excluded.title,
+           view_count = article_stats.view_count + 1,
+           unique_readers = article_stats.unique_readers + excluded.unique_readers,
+           last_viewed_at = datetime('now')`
+      ).bind(art.id, art.series, displayTitle, isNewReader),
+    ]);
+  }
+
+  const statRow = await c.env.DB_USER.prepare(
+    "SELECT view_count, unique_readers FROM article_stats WHERE article_id = ? LIMIT 1"
+  )
+    .bind(art.id)
+    .first<{ view_count: number; unique_readers: number }>();
+
+  return c.json({
+    ok: true,
+    viewCount: statRow?.view_count ?? 1,
+    uniqueReaders: statRow?.unique_readers ?? 1,
+  });
+});
+
+app.post("/v1/errata", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as {
+    entityType?: string;
+    entityId?: string;
+    description?: string;
+  };
+  const description = (body.description || "").trim();
+  if (!body.entityType || !body.entityId || description.length < 5 || description.length > 1000) {
+    return c.json({ error: "请填写 5–1000 字的勘误说明。" }, 400);
+  }
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const id = `err_${randomHex(8)}`;
+  await c.env.DB_USER.prepare(
+    `INSERT INTO errata_reports (id, user_id, entity_type, entity_id, description, status, created_at)
+     VALUES (?, ?, ?, ?, ?, 'open', datetime('now'))`
+  )
+    .bind(id, user?.id || null, body.entityType.slice(0, 32), body.entityId.slice(0, 80), description)
+    .run();
+
+  let pointsAwarded = 0;
+  if (user) {
+    const pt = await awardPoints(c.env.DB_USER, {
+      userId: user.id,
+      eventType: "errata",
+      eventKey: `errata:${id}`,
+      points: POINT_RULES.ERRATA_SUBMIT,
+      title: `提交内容勘误反馈：${body.entityId}`,
+      dailyCap: POINT_RULES.ERRATA_DAILY_CAP,
+    });
+    pointsAwarded = pt.awarded;
+  }
+  return c.json({ ok: true, id, pointsAwarded });
+});
+
+// ============================================================
+// 5. Points & Rewards Store API
+// ============================================================
+
+app.post("/v1/points/checkin", async (c) => {
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  if (!user) return c.json({ error: "auth_required" }, 401);
+  const res = await performDailyCheckin(c.env.DB_USER, user.id);
+  return c.json({ ok: true, ...res });
+});
+
+app.post("/v1/points/read-complete", async (c) => {
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  if (!user) return c.json({ error: "auth_required" }, 401);
+  const body = (await c.req.json().catch(() => ({}))) as { articleId?: string };
+  const articleId = (body.articleId || "").trim();
+  if (!articleId || articleId.length > 80) return c.json({ error: "invalid_article_id" }, 400);
+
+  const art = await c.env.DB_CONTENT.prepare("SELECT id, title, subject FROM articles WHERE id = ? LIMIT 1")
+    .bind(articleId)
+    .first<{ id: string; title: string; subject: string }>();
+  if (!art) return c.json({ error: "article_not_found" }, 404);
+
+  const res = await awardPoints(c.env.DB_USER, {
+    userId: user.id,
+    eventType: "read",
+    eventKey: `read:${art.id}`,
+    points: POINT_RULES.READ_ARTICLE,
+    title: `完成阅读：${art.subject || art.title}`,
+    dailyCap: POINT_RULES.READ_DAILY_CAP,
+  });
+  return c.json({ ok: true, ...res });
+});
+
+app.get("/v1/rewards", async (c) => {
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const rewardsRes = await c.env.DB_USER.prepare(
+    `SELECT id, title, subtitle, description, category, points_cost, stock, redeemed_count, requires_shipping, delivery_hint
+     FROM reward_items WHERE is_active = 1 ORDER BY sort_order, points_cost`
+  ).all();
+
+  let ledger: unknown[] = [];
+  let redemptions: unknown[] = [];
+  if (user) {
+    const [lRes, rRes] = await Promise.all([
+      c.env.DB_USER.prepare(
+        "SELECT id, event_type, delta, balance_after, title, created_at FROM point_ledger WHERE user_id = ? ORDER BY created_at DESC LIMIT 40"
+      )
+        .bind(user.id)
+        .all(),
+      c.env.DB_USER.prepare(
+        "SELECT id, voucher_code, reward_title, points_spent, status, contact_wechat, created_at FROM redemptions WHERE user_id = ? ORDER BY created_at DESC LIMIT 30"
+      )
+        .bind(user.id)
+        .all(),
+    ]);
+    ledger = lRes.results || [];
+    redemptions = rRes.results || [];
+  }
+
+  return c.json({
+    authenticated: Boolean(user),
+    balance: user?.pointsBalance ?? 0,
+    lifetime: user?.pointsLifetime ?? 0,
+    streak: user?.checkinStreak ?? 0,
+    checkedInToday: user ? user.lastCheckinDate === beijingDate() : false,
+    rewards: rewardsRes.results || [],
+    ledger,
+    redemptions,
+  });
+});
+
+const RedeemSchema = z.object({
+  rewardId: z.string().min(2).max(64),
+  contactWechat: z.string().trim().min(2, "请填写联系微信号").max(40),
+  recipientName: z.string().trim().max(30).optional().default(""),
+  recipientPhone: z.string().trim().max(20).optional().default(""),
+  shippingAddress: z.string().trim().max(200).optional().default(""),
+  note: z.string().trim().max(120).optional().default(""),
+});
+
+app.post("/v1/rewards/redeem", async (c) => {
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  if (!user) return c.json({ error: "请先微信登录后再兑换礼品" }, 401);
+  const parsed = RedeemSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json({ error: parsed.error.issues[0]?.message || "兑换信息有误" }, 400);
+  }
+  const result = await redeemReward(c.env.DB_USER, {
+    userId: user.id,
+    ...parsed.data,
+  });
+  if (!result.ok) {
+    return c.json({ error: result.error }, result.status as 400 | 404 | 409);
+  }
+  return c.json(result);
+});
+
+// ============================================================
+// 6. Super-Admin Authentication & Management API
+// ============================================================
+
+const AdminLoginSchema = z.object({
+  username: z.string().trim().min(2).max(40),
+  password: z.string().min(6).max(128),
+});
+
+app.post("/v1/admin/login", async (c) => {
+  const parsed = AdminLoginSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "请输入有效的管理员用户名与密码" }, 400);
+
+  const row = await c.env.DB_USER.prepare(
+    `SELECT a.username, a.user_id, a.password_hash, u.role, u.nickname
+     FROM admin_accounts a
+     JOIN users u ON u.id = a.user_id
+     WHERE a.username = ? LIMIT 1`
+  )
+    .bind(parsed.data.username)
+    .first<{ username: string; user_id: string; password_hash: string; role: string; nickname: string }>();
+
+  if (!row || row.role !== "admin") {
+    return c.json({ error: "用户名或密码错误" }, 401);
+  }
+
+  const valid = await verifyPassword(parsed.data.password, row.password_hash);
+  if (!valid) {
+    return c.json({ error: "用户名或密码错误" }, 401);
+  }
+
+  const nowIso = new Date().toISOString();
+  await c.env.DB_USER.prepare("UPDATE admin_accounts SET last_login_at = ? WHERE username = ?")
+    .bind(nowIso, row.username)
+    .run();
+
+  const sessionToken = await createSessionForUserId(
+    c.env.DB_USER,
+    row.user_id,
+    c.req.header("user-agent") || ""
+  );
+  const secure = new URL(c.req.url).protocol === "https:";
+  return new Response(
+    JSON.stringify({ ok: true, admin: { username: row.username, nickname: row.nickname, role: row.role } }),
+    {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Set-Cookie": buildSessionCookie(sessionToken, secure),
+      },
+    }
+  );
+});
+
+async function requireAdmin(c: { env: Bindings; req: { header: (k: string) => string | undefined } }) {
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  if (!user || user.role !== "admin") return null;
+  return user;
+}
+
+app.get("/v1/admin/overview", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return c.json({ error: "forbidden" }, 403);
+
+  const [usersRes, recentActivitiesRes, rewardsRes, redemptionsRes, errataRes, gxSettlementsRes, gxLedgerRes, statsRow] = await Promise.all([
+    c.env.DB_USER.prepare(
+      `SELECT u.id, u.nickname, u.role, u.target_exam, u.points_balance, u.points_lifetime,
+              u.gx_coins_balance, u.gx_coins_lifetime,
+              u.checkin_streak, u.last_checkin_date, u.created_at,
+              (SELECT uc.login_id FROM user_credentials uc WHERE uc.user_id = u.id LIMIT 1) AS login_id,
+              (SELECT count(*) FROM wechat_identities wi WHERE wi.user_id = u.id) AS wechat_count,
+              (SELECT MAX(wi.last_login_at) FROM wechat_identities wi WHERE wi.user_id = u.id) AS last_wechat_login,
+              (SELECT MAX(s.created_at) FROM sessions s WHERE s.user_id = u.id) AS last_session_at,
+              (SELECT count(*) FROM attempts a WHERE a.user_id = u.id) AS attempt_count,
+              (SELECT COALESCE(SUM(a.is_correct), 0) FROM attempts a WHERE a.user_id = u.id) AS correct_count,
+              (SELECT MAX(a.created_at) FROM attempts a WHERE a.user_id = u.id) AS last_attempt_at,
+              (SELECT count(*) FROM point_ledger pl WHERE pl.user_id = u.id AND pl.event_type = 'read') AS read_count,
+              (SELECT MAX(pl.created_at) FROM point_ledger pl WHERE pl.user_id = u.id) AS last_ledger_at,
+              (SELECT count(*) FROM article_view_logs vl WHERE vl.user_id = u.id) AS view_count,
+              (SELECT MAX(vl.created_at) FROM article_view_logs vl WHERE vl.user_id = u.id) AS last_view_at,
+              (SELECT count(*) FROM bookmarks b WHERE b.user_id = u.id) AS bookmark_count,
+              (SELECT count(*) FROM drafts d WHERE d.user_id = u.id) AS draft_count
+       FROM users u
+       ORDER BY u.created_at DESC
+       LIMIT 500`
+    ).all(),
+    c.env.DB_USER.prepare(
+      `SELECT * FROM (
+         SELECT 'ledger' AS source, pl.id AS event_id, pl.user_id, u.nickname AS user_nickname,
+                pl.event_type AS kind, pl.title AS detail, pl.delta AS points_delta, pl.created_at
+         FROM point_ledger pl
+         LEFT JOIN users u ON u.id = pl.user_id
+         UNION ALL
+         SELECT 'gx' AS source, gl.id AS event_id, gl.user_id, u.nickname AS user_nickname,
+                'gx_coin' AS kind, gl.title || '（' || CASE WHEN gl.delta > 0 THEN '+' || gl.delta ELSE gl.delta END || ' GX币）' AS detail, 0 AS points_delta, gl.created_at
+         FROM gx_coin_ledger gl
+         LEFT JOIN users u ON u.id = gl.user_id
+         UNION ALL
+         SELECT 'view' AS source, vl.id AS event_id, vl.user_id, u.nickname AS user_nickname,
+                'view' AS kind, '阅读文档：' || COALESCE(NULLIF(vl.title, ''), vl.article_id) AS detail, 0 AS points_delta, vl.created_at
+         FROM article_view_logs vl
+         LEFT JOIN users u ON u.id = vl.user_id
+         WHERE vl.user_id IS NOT NULL
+         UNION ALL
+         SELECT 'register' AS source, 'reg-' || u.id AS event_id, u.id AS user_id, u.nickname AS user_nickname,
+                'register' AS kind, '新学员注册加入学习站' AS detail, 0 AS points_delta, u.created_at
+         FROM users u
+         WHERE u.role = 'learner'
+         UNION ALL
+         SELECT 'ticket' AS source, 'tkt-' || t.id AS event_id, t.user_id, u.nickname AS user_nickname,
+                'ticket' AS kind, '提交工单：' || t.subject AS detail, 0 AS points_delta, t.created_at
+         FROM support_tickets t
+         LEFT JOIN users u ON u.id = t.user_id
+       )
+       ORDER BY created_at DESC
+       LIMIT 200`
+    ).all(),
+    c.env.DB_USER.prepare("SELECT * FROM reward_items ORDER BY sort_order, gx_coins_cost, points_cost").all(),
+    c.env.DB_USER.prepare(
+      `SELECT r.*, u.nickname AS user_nickname
+       FROM redemptions r LEFT JOIN users u ON u.id = r.user_id
+       ORDER BY r.created_at DESC LIMIT 100`
+    ).all(),
+    c.env.DB_USER.prepare("SELECT * FROM errata_reports ORDER BY created_at DESC LIMIT 60").all(),
+    c.env.DB_USER.prepare("SELECT * FROM gx_daily_settlements ORDER BY biz_date DESC LIMIT 30").all(),
+    c.env.DB_USER.prepare(
+      `SELECT gl.*, u.nickname AS user_nickname
+       FROM gx_coin_ledger gl LEFT JOIN users u ON u.id = gl.user_id
+       ORDER BY gl.created_at DESC LIMIT 100`
+    ).all(),
+    c.env.DB_USER.prepare(
+      `SELECT
+        (SELECT count(*) FROM users WHERE role = 'learner') AS learner_count,
+        (SELECT count(*) FROM users WHERE role = 'learner' AND created_at >= datetime('now', '-1 day')) AS today_new_users,
+        (SELECT count(*) FROM users WHERE role = 'learner' AND created_at >= datetime('now', '-7 days')) AS week_new_users,
+        (SELECT count(DISTINCT user_id) FROM (
+          SELECT user_id FROM sessions WHERE created_at >= datetime('now', '-1 day')
+          UNION SELECT user_id FROM attempts WHERE created_at >= datetime('now', '-1 day')
+          UNION SELECT user_id FROM point_ledger WHERE created_at >= datetime('now', '-1 day')
+          UNION SELECT user_id FROM article_view_logs WHERE user_id IS NOT NULL AND created_at >= datetime('now', '-1 day')
+        )) AS active_today,
+        (SELECT count(DISTINCT user_id) FROM (
+          SELECT user_id FROM sessions WHERE created_at >= datetime('now', '-7 days')
+          UNION SELECT user_id FROM attempts WHERE created_at >= datetime('now', '-7 days')
+          UNION SELECT user_id FROM point_ledger WHERE created_at >= datetime('now', '-7 days')
+          UNION SELECT user_id FROM article_view_logs WHERE user_id IS NOT NULL AND created_at >= datetime('now', '-7 days')
+        )) AS active_7d,
+        (SELECT count(*) FROM attempts) AS total_attempts,
+        (SELECT count(*) FROM attempts WHERE created_at >= datetime('now', '-1 day')) AS today_attempts,
+        (SELECT count(*) FROM point_ledger WHERE event_type = 'read') AS total_reads,
+        (SELECT COALESCE(SUM(view_count), 0) FROM article_stats) AS total_article_views,
+        (SELECT count(*) FROM article_view_logs WHERE created_at >= datetime('now', '-1 day')) AS today_article_views,
+        (SELECT COALESCE(SUM(points_lifetime), 0) FROM users) AS total_points_issued,
+        (SELECT COALESCE(SUM(gx_coins_lifetime), 0) FROM users) AS total_gx_coins_issued,
+        (SELECT COALESCE(SUM(gx_coins_balance), 0) FROM users) AS total_gx_coins_balance,
+        (SELECT count(*) FROM redemptions WHERE status = 'pending') AS pending_redemptions,
+        (SELECT count(*) FROM errata_reports WHERE status = 'open') AS open_errata,
+        (SELECT count(*) FROM support_tickets WHERE status = 'open' OR unread_by_admin = 1) AS open_tickets`
+    ).first(),
+  ]);
+
+  const enrichedUsers = ((usersRes.results || []) as Record<string, unknown>[]).map((u) => {
+    const timestamps = [
+      u.last_wechat_login,
+      u.last_session_at,
+      u.last_attempt_at,
+      u.last_ledger_at,
+      u.last_view_at,
+      u.created_at,
+    ].filter((v): v is string => typeof v === "string" && v.length > 0);
+    timestamps.sort();
+    const lastActiveAt = timestamps[timestamps.length - 1] || String(u.created_at || "");
+    const loginTimes = [u.last_wechat_login, u.last_session_at].filter(
+      (v): v is string => typeof v === "string" && v.length > 0
+    );
+    loginTimes.sort();
+    const lastLoginAt = loginTimes[loginTimes.length - 1] || String(u.created_at || "");
+    return {
+      ...u,
+      last_login_at: lastLoginAt,
+      last_active_at: lastActiveAt,
+    };
+  });
+
+  return c.json({
+    ok: true,
+    stats: statsRow,
+    users: enrichedUsers,
+    recent_activities: recentActivitiesRes.results || [],
+    rewards: rewardsRes.results || [],
+    redemptions: redemptionsRes.results || [],
+    errata: errataRes.results || [],
+    gx_settlements: gxSettlementsRes.results || [],
+    gx_ledger: gxLedgerRes.results || [],
+  });
+});
+
+app.post("/v1/admin/gx-coins/settle", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return c.json({ error: "forbidden" }, 403);
+  const body = (await c.req.json().catch(() => ({}))) as { bizDate?: string };
+  const result = await settleDailyTop5GxCoins(c.env.DB_USER, body.bizDate, "admin");
+  return c.json({ ok: true, ...result });
+});
+
+app.post("/v1/admin/users/:userId/gx-coins", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return c.json({ error: "forbidden" }, 403);
+  const userId = c.req.param("userId");
+  const body = (await c.req.json().catch(() => ({}))) as { delta?: number; reason?: string };
+  const delta = Math.trunc(Number(body.delta));
+  if (!Number.isFinite(delta) || delta === 0 || Math.abs(delta) > 10000) {
+    return c.json({ error: "GX 币变动数量须为 -10000 到 10000 之间的非零整数" }, 400);
+  }
+  const res = await adjustUserGxCoins(c.env.DB_USER, {
+    userId,
+    delta,
+    reason: (body.reason || "").trim().slice(0, 120),
+  });
+  if (!res.ok) return c.json({ error: res.error }, res.status as 400);
+  return c.json({ ok: true, balance: res.balance });
+});
+
+app.get("/v1/admin/users/:userId/activity", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return c.json({ error: "forbidden" }, 403);
+  const userId = c.req.param("userId");
+
+  const [userRow, identRes, credRow, ledgerRes, viewsRes, attemptsRes, bookmarksRes, draftsRes, ticketsRes] =
+    await Promise.all([
+      c.env.DB_USER.prepare(
+        `SELECT id, nickname, role, target_exam, daily_goal, points_balance, points_lifetime,
+                checkin_streak, last_checkin_date, created_at, updated_at
+         FROM users WHERE id = ?`
+      )
+        .bind(userId)
+        .first(),
+      c.env.DB_USER.prepare(
+        `SELECT provider, last_login_at, created_at FROM wechat_identities WHERE user_id = ? ORDER BY last_login_at DESC`
+      )
+        .bind(userId)
+        .all(),
+      c.env.DB_USER.prepare(`SELECT login_id, created_at FROM user_credentials WHERE user_id = ?`)
+        .bind(userId)
+        .first(),
+      c.env.DB_USER.prepare(
+        `SELECT id, event_type, title, delta, balance_after, biz_date, created_at
+         FROM point_ledger WHERE user_id = ? ORDER BY created_at DESC LIMIT 40`
+      )
+        .bind(userId)
+        .all(),
+      c.env.DB_USER.prepare(
+        `SELECT id, article_id, series, title, created_at
+         FROM article_view_logs WHERE user_id = ? ORDER BY created_at DESC LIMIT 40`
+      )
+        .bind(userId)
+        .all(),
+      c.env.DB_USER.prepare(
+        `SELECT id, question_id, bank_type, chapter_code, is_correct, is_guessed, duration_ms, created_at
+         FROM attempts WHERE user_id = ? ORDER BY created_at DESC LIMIT 40`
+      )
+        .bind(userId)
+        .all(),
+      c.env.DB_USER.prepare(
+        `SELECT entity_type, entity_id, created_at FROM bookmarks WHERE user_id = ? ORDER BY created_at DESC LIMIT 30`
+      )
+        .bind(userId)
+        .all(),
+      c.env.DB_USER.prepare(
+        `SELECT target_type, target_id, part_no, self_score, length(content) AS content_len, updated_at
+         FROM drafts WHERE user_id = ? ORDER BY updated_at DESC LIMIT 20`
+      )
+        .bind(userId)
+        .all(),
+      c.env.DB_USER.prepare(
+        `SELECT id, ticket_no, category, subject, status, created_at, updated_at
+         FROM support_tickets WHERE user_id = ? ORDER BY updated_at DESC LIMIT 15`
+      )
+        .bind(userId)
+        .all(),
+    ]);
+
+  if (!userRow) return c.json({ error: "not_found" }, 404);
+
+  return c.json({
+    ok: true,
+    user: userRow,
+    identities: identRes.results || [],
+    credential: credRow || null,
+    ledger: ledgerRes.results || [],
+    views: viewsRes.results || [],
+    attempts: attemptsRes.results || [],
+    bookmarks: bookmarksRes.results || [],
+    drafts: draftsRes.results || [],
+    tickets: ticketsRes.results || [],
+  });
+});
+
+// Create or update a reward item
+const AdminRewardSchema = z.object({
+  id: z.string().trim().min(2).max(64).regex(/^[a-z0-9-]+$/).optional(),
+  title: z.string().trim().min(2).max(100),
+  subtitle: z.string().trim().max(100).optional().default(""),
+  description: z.string().trim().max(500).optional().default(""),
+  category: z.enum(["digital", "service", "physical"]),
+  payMode: z.enum(["gx", "points", "both"]).optional().default("gx"),
+  gxCoinsCost: z.number().int().min(0).max(100000).optional().default(1),
+  pointsCost: z.number().int().min(1).max(1000000).optional().default(100),
+  stock: z.number().int().min(-1).max(100000),
+  requiresShipping: z.boolean().optional().default(false),
+  deliveryHint: z.string().trim().max(240).optional().default(""),
+  isActive: z.boolean().optional().default(true),
+  sortOrder: z.number().int().min(0).max(9999).optional().default(100),
+});
+
+app.post("/v1/admin/rewards", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return c.json({ error: "forbidden" }, 403);
+  const parsed = AdminRewardSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message || "参数有误" }, 400);
+
+  const d = parsed.data;
+  if ((d.payMode === "gx" || d.payMode === "both") && d.gxCoinsCost < 1) {
+    return c.json({ error: "GX 币价格至少为 1 枚" }, 400);
+  }
+  const id = d.id || `gift-${randomHex(4)}`;
+  await c.env.DB_USER.prepare(
+    `INSERT INTO reward_items
+      (id, title, subtitle, description, category, points_cost, gx_coins_cost, pay_mode, stock, requires_shipping, delivery_hint, is_active, sort_order)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       title = excluded.title,
+       subtitle = excluded.subtitle,
+       description = excluded.description,
+       category = excluded.category,
+       points_cost = excluded.points_cost,
+       gx_coins_cost = excluded.gx_coins_cost,
+       pay_mode = excluded.pay_mode,
+       stock = excluded.stock,
+       requires_shipping = excluded.requires_shipping,
+       delivery_hint = excluded.delivery_hint,
+       is_active = excluded.is_active,
+       sort_order = excluded.sort_order`
+  )
+    .bind(
+      id,
+      d.title,
+      d.subtitle,
+      d.description,
+      d.category,
+      d.pointsCost,
+      d.gxCoinsCost,
+      d.payMode,
+      d.stock,
+      d.requiresShipping ? 1 : 0,
+      d.deliveryHint,
+      d.isActive ? 1 : 0,
+      d.sortOrder
+    )
+    .run();
+
+  return c.json({ ok: true, id });
+});
+
+// Fulfill or cancel-with-refund a redemption order
+app.post("/v1/admin/redemptions/:id/status", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return c.json({ error: "forbidden" }, 403);
+  const id = c.req.param("id");
+  const body = (await c.req.json().catch(() => ({}))) as { status?: string; fulfillmentNote?: string };
+  if (body.status !== "fulfilled" && body.status !== "cancelled") {
+    return c.json({ error: "无效状态" }, 400);
+  }
+
+  const order = await c.env.DB_USER.prepare("SELECT * FROM redemptions WHERE id = ? LIMIT 1")
+    .bind(id)
+    .first<{
+      id: string;
+      user_id: string;
+      reward_id: string;
+      reward_title: string;
+      points_spent: number;
+      gx_coins_spent: number;
+      status: string;
+    }>();
+  if (!order) return c.json({ error: "订单不存在" }, 404);
+  if (order.status !== "pending") return c.json({ error: "该订单已处理，不能重复操作" }, 409);
+
+  const nowIso = new Date().toISOString();
+  const note = (body.fulfillmentNote || "").trim().slice(0, 300);
+
+  if (body.status === "fulfilled") {
+    await c.env.DB_USER.prepare(
+      "UPDATE redemptions SET status = 'fulfilled', fulfillment_note = ?, updated_at = ? WHERE id = ? AND status = 'pending'"
+    )
+      .bind(note, nowIso, id)
+      .run();
+    return c.json({ ok: true, status: "fulfilled" });
+  }
+
+  // Cancel & atomically refund points + GX coins + restore stock if limited
+  const upd = await c.env.DB_USER.prepare(
+    "UPDATE redemptions SET status = 'cancelled', fulfillment_note = ?, updated_at = ? WHERE id = ? AND status = 'pending'"
+  )
+    .bind(note || "管理员取消并原路退回", nowIso, id)
+    .run();
+  if ((upd.meta?.changes ?? 0) === 0) return c.json({ error: "订单状态已变更" }, 409);
+
+  const refundPoints = order.points_spent || 0;
+  const refundGx = order.gx_coins_spent || 0;
+
+  await c.env.DB_USER.prepare(
+    "UPDATE users SET points_balance = points_balance + ?, gx_coins_balance = gx_coins_balance + ?, updated_at = ? WHERE id = ?"
+  )
+    .bind(refundPoints, refundGx, nowIso, order.user_id)
+    .run();
+  await c.env.DB_USER.prepare(
+    "UPDATE reward_items SET stock = CASE WHEN stock >= 0 THEN stock + 1 ELSE stock END, redeemed_count = MAX(0, redeemed_count - 1) WHERE id = ?"
+  )
+    .bind(order.reward_id)
+    .run();
+
+  const uRow = await c.env.DB_USER.prepare("SELECT points_balance, gx_coins_balance FROM users WHERE id = ?")
+    .bind(order.user_id)
+    .first<{ points_balance: number; gx_coins_balance: number }>();
+
+  if (refundPoints > 0) {
+    await c.env.DB_USER.prepare(
+      `INSERT INTO point_ledger (id, user_id, event_type, event_key, delta, balance_after, title, biz_date, created_at)
+       VALUES (?, ?, 'refund', ?, ?, ?, ?, ?, ?)`
+    )
+      .bind(
+        `pt_${randomHex(10)}`,
+        order.user_id,
+        `refund:${order.id}`,
+        refundPoints,
+        uRow?.points_balance ?? refundPoints,
+        `兑换取消退回积分：${order.reward_title}`,
+        beijingDate(),
+        nowIso
+      )
+      .run();
+  }
+
+  if (refundGx > 0) {
+    await c.env.DB_USER.prepare(
+      `INSERT INTO gx_coin_ledger (id, user_id, event_type, event_key, delta, balance_after, title, biz_date, created_at)
+       VALUES (?, ?, 'refund', ?, ?, ?, ?, ?, ?)`
+    )
+      .bind(
+        `gx_${randomHex(10)}`,
+        order.user_id,
+        `refund:${order.id}`,
+        refundGx,
+        uRow?.gx_coins_balance ?? refundGx,
+        `兑换取消退回 GX 币：${order.reward_title}`,
+        beijingDate(),
+        nowIso
+      )
+      .run();
+  }
+
+  return c.json({ ok: true, status: "cancelled" });
+});
+
+// Manual points adjustment for a learner
+app.post("/v1/admin/users/:userId/points", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return c.json({ error: "forbidden" }, 403);
+  const targetUserId = c.req.param("userId");
+  const body = (await c.req.json().catch(() => ({}))) as { delta?: number; reason?: string };
+  const delta = Number(body.delta);
+  const reason = (body.reason || "").trim().slice(0, 100);
+  if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 100000 || !reason) {
+    return c.json({ error: "请输入非零整数分值与调整说明" }, 400);
+  }
+
+  const nowIso = new Date().toISOString();
+  const upd = await c.env.DB_USER.prepare(
+    `UPDATE users
+     SET points_balance = points_balance + ?,
+         points_lifetime = CASE WHEN ? > 0 THEN points_lifetime + ? ELSE points_lifetime END,
+         updated_at = ?
+     WHERE id = ? AND points_balance + ? >= 0`
+  )
+    .bind(delta, delta, delta, nowIso, targetUserId, delta)
+    .run();
+
+  if ((upd.meta?.changes ?? 0) === 0) {
+    return c.json({ error: "学员不存在或扣减后积分不能为负" }, 400);
+  }
+
+  const uRow = await c.env.DB_USER.prepare("SELECT points_balance FROM users WHERE id = ?")
+    .bind(targetUserId)
+    .first<{ points_balance: number }>();
+
+  await c.env.DB_USER.prepare(
+    `INSERT INTO point_ledger (id, user_id, event_type, event_key, delta, balance_after, title, biz_date, created_at)
+     VALUES (?, ?, 'admin', ?, ?, ?, ?, ?, ?)`
+  )
+    .bind(
+      `pt_${randomHex(10)}`,
+      targetUserId,
+      `admin:${randomHex(8)}`,
+      delta,
+      uRow?.points_balance ?? 0,
+      `管理员调整：${reason}`,
+      beijingDate(),
+      nowIso
+    )
+    .run();
+
+  return c.json({ ok: true, balance: uRow?.points_balance ?? 0 });
+});
+
+// Resolve or dismiss errata report
+app.post("/v1/admin/errata/:id/status", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return c.json({ error: "forbidden" }, 403);
+  const id = c.req.param("id");
+  const body = (await c.req.json().catch(() => ({}))) as { status?: string };
+  if (body.status !== "resolved" && body.status !== "dismissed") {
+    return c.json({ error: "无效状态" }, 400);
+  }
+  await c.env.DB_USER.prepare("UPDATE errata_reports SET status = ? WHERE id = ?")
+    .bind(body.status, id)
+    .run();
+  return c.json({ ok: true });
+});
+
+// Update user role / nickname (personnel management)
+app.post("/v1/admin/users/:userId/role", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return c.json({ error: "forbidden" }, 403);
+  const targetUserId = c.req.param("userId");
+  const body = (await c.req.json().catch(() => ({}))) as { role?: string; nickname?: string };
+  if (targetUserId === admin.id && body.role && body.role !== "admin") {
+    return c.json({ error: "不能降级当前登录的超级管理员账号" }, 400);
+  }
+  if (body.role && !["learner", "editor", "admin"].includes(body.role)) {
+    return c.json({ error: "无效角色" }, 400);
+  }
+  const nowIso = new Date().toISOString();
+  if (body.role) {
+    await c.env.DB_USER.prepare("UPDATE users SET role = ?, updated_at = ? WHERE id = ?")
+      .bind(body.role, nowIso, targetUserId)
+      .run();
+  }
+  if (body.nickname && body.nickname.trim()) {
+    await c.env.DB_USER.prepare("UPDATE users SET nickname = ?, updated_at = ? WHERE id = ?")
+      .bind(body.nickname.trim().slice(0, 24), nowIso, targetUserId)
+      .run();
+  }
+  return c.json({ ok: true });
+});
+
+// ============================================================
+// 7. Super-Admin Document Management (DB_CONTENT articles)
+// ============================================================
+
+app.get("/v1/admin/articles", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return c.json({ error: "forbidden" }, 403);
+  const series = (c.req.query("series") || "").trim();
+  const q = (c.req.query("q") || "").trim();
+
+  let sql = `SELECT id, series, number, slug, title, subject, summary, chapter_code, chapter_path,
+                    reading_time, version, published_url, published_date, textbook_ref
+             FROM articles WHERE 1=1`;
+  const params: string[] = [];
+  if (series && ["study", "notes", "blog"].includes(series)) {
+    sql += " AND series = ?";
+    params.push(series);
+  }
+  if (q) {
+    sql += " AND (title LIKE ? OR subject LIKE ? OR summary LIKE ? OR chapter_path LIKE ?)";
+    const like = `%${q}%`;
+    params.push(like, like, like, like);
+  }
+  sql += " ORDER BY series, COALESCE(number, 9999), published_date DESC LIMIT 80";
+  const [res, statsRes] = await Promise.all([
+    c.env.DB_CONTENT.prepare(sql).bind(...params).all<Record<string, unknown>>(),
+    c.env.DB_USER.prepare("SELECT article_id, view_count, unique_readers FROM article_stats").all<{
+      article_id: string;
+      view_count: number;
+      unique_readers: number;
+    }>(),
+  ]);
+  const statMap = new Map(
+    (statsRes.results || []).map((s) => [s.article_id, { view_count: s.view_count, unique_readers: s.unique_readers }])
+  );
+  const articles = (res.results || []).map((a) => {
+    const st = statMap.get(String(a.id));
+    return {
+      ...a,
+      view_count: st?.view_count ?? 0,
+      unique_readers: st?.unique_readers ?? 0,
+    };
+  });
+  return c.json({ ok: true, articles });
+});
+
+app.get("/v1/admin/articles/:id", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return c.json({ error: "forbidden" }, 403);
+  const id = c.req.param("id");
+  const art = await c.env.DB_CONTENT.prepare("SELECT * FROM articles WHERE id = ? LIMIT 1").bind(id).first();
+  if (!art) return c.json({ error: "文档不存在" }, 404);
+  return c.json({ ok: true, article: art });
+});
+
+const AdminArticleSchema = z.object({
+  id: z.string().trim().min(2).max(80).regex(/^[a-z0-9-]+$/),
+  series: z.enum(["study", "notes", "blog"]),
+  number: z.number().int().nullable().optional(),
+  slug: z.string().trim().min(1).max(80).regex(/^[a-z0-9-]+$/),
+  title: z.string().trim().min(2).max(160),
+  subject: z.string().trim().max(120).optional().default(""),
+  summary: z.string().trim().max(500).optional().default(""),
+  chapterCode: z.string().trim().max(10).optional().default(""),
+  chapterPath: z.string().trim().max(200).optional().default(""),
+  readingTime: z.string().trim().max(40).optional().default(""),
+  version: z.string().trim().max(24).optional().default(""),
+  publishedUrl: z.string().trim().max(300).optional().default(""),
+  publishedDate: z.string().trim().max(20).optional().default(""),
+  bodyHtml: z.string().max(100000).optional().default(""),
+  practiceQuestion: z.string().max(4000).optional().default(""),
+  practiceAnswer: z.string().max(4000).optional().default(""),
+  textbookRef: z.string().max(300).optional().default(""),
+});
+
+app.post("/v1/admin/articles", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return c.json({ error: "forbidden" }, 403);
+  const parsed = AdminArticleSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message || "文档参数有误" }, 400);
+
+  const d = parsed.data;
+  const plainText = d.bodyHtml.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+
+  await c.env.DB_CONTENT.prepare(
+    `INSERT INTO articles
+      (id, series, number, slug, title, subject, summary, chapter_code, chapter_path,
+       reading_time, version, published_url, published_date, body_html, body_text,
+       practice_question, practice_answer, textbook_ref)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       series = excluded.series,
+       number = excluded.number,
+       slug = excluded.slug,
+       title = excluded.title,
+       subject = excluded.subject,
+       summary = excluded.summary,
+       chapter_code = excluded.chapter_code,
+       chapter_path = excluded.chapter_path,
+       reading_time = excluded.reading_time,
+       version = excluded.version,
+       published_url = excluded.published_url,
+       published_date = excluded.published_date,
+       body_html = excluded.body_html,
+       body_text = excluded.body_text,
+       practice_question = excluded.practice_question,
+       practice_answer = excluded.practice_answer,
+       textbook_ref = excluded.textbook_ref`
+  )
+    .bind(
+      d.id,
+      d.series,
+      d.number ?? null,
+      d.slug,
+      d.title,
+      d.subject || d.title,
+      d.summary,
+      d.chapterCode,
+      d.chapterPath,
+      d.readingTime,
+      d.version,
+      d.publishedUrl,
+      d.publishedDate || beijingDate(),
+      d.bodyHtml,
+      plainText,
+      d.practiceQuestion,
+      d.practiceAnswer,
+      d.textbookRef
+    )
+    .run();
+
+  // Refresh FTS5 search entry & site_meta counts
+  const url = `/${d.series}/${d.slug}/`;
+  await c.env.DB_CONTENT.prepare("DELETE FROM search_index WHERE entity_id = ?").bind(d.id).run();
+  await c.env.DB_CONTENT.prepare(
+    "INSERT INTO search_index (entity_type, entity_id, url, title, subtitle, body) VALUES (?, ?, ?, ?, ?, ?)"
+  )
+    .bind(d.series, d.id, url, d.subject || d.title, d.chapterPath, `${d.summary} ${plainText}`.slice(0, 1500))
+    .run();
+
+  const metaKey = d.series === "study" ? "study_count" : d.series === "notes" ? "notes_count" : "blog_count";
+  const cntRow = await c.env.DB_CONTENT.prepare("SELECT count(*) AS cnt FROM articles WHERE series = ?")
+    .bind(d.series)
+    .first<{ cnt: number }>();
+  await c.env.DB_CONTENT.batch([
+    c.env.DB_CONTENT.prepare("INSERT OR REPLACE INTO site_meta (key, value) VALUES (?, ?)").bind(
+      metaKey,
+      String(cntRow?.cnt ?? 0)
+    ),
+    c.env.DB_CONTENT.prepare("INSERT OR REPLACE INTO site_meta (key, value) VALUES ('content_revision', ?)").bind(
+      String(Date.now())
+    ),
+  ]);
+  invalidateLocalContentCache();
+
+  return c.json({ ok: true, id: d.id, url });
+});
+
+app.delete("/v1/admin/articles/:id", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return c.json({ error: "forbidden" }, 403);
+  const id = c.req.param("id");
+  const art = await c.env.DB_CONTENT.prepare("SELECT series FROM articles WHERE id = ?").bind(id).first<{ series: string }>();
+  if (!art) return c.json({ error: "文档不存在" }, 404);
+
+  await c.env.DB_CONTENT.batch([
+    c.env.DB_CONTENT.prepare("DELETE FROM articles WHERE id = ?").bind(id),
+    c.env.DB_CONTENT.prepare("DELETE FROM search_index WHERE entity_id = ?").bind(id),
+  ]);
+
+  const metaKey = art.series === "study" ? "study_count" : art.series === "notes" ? "notes_count" : "blog_count";
+  const cntRow = await c.env.DB_CONTENT.prepare("SELECT count(*) AS cnt FROM articles WHERE series = ?")
+    .bind(art.series)
+    .first<{ cnt: number }>();
+  await c.env.DB_CONTENT.batch([
+    c.env.DB_CONTENT.prepare("INSERT OR REPLACE INTO site_meta (key, value) VALUES (?, ?)").bind(
+      metaKey,
+      String(cntRow?.cnt ?? 0)
+    ),
+    c.env.DB_CONTENT.prepare("INSERT OR REPLACE INTO site_meta (key, value) VALUES ('content_revision', ?)").bind(
+      String(Date.now())
+    ),
+  ]);
+  invalidateLocalContentCache();
+
+  return c.json({ ok: true });
+});
+
+// ============================================================
+// 8. In-Site Messaging (Broadcast / Direct) & Support Tickets
+// ============================================================
+
+app.get("/v1/inbox", async (c) => {
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  if (!user) {
+    return c.json({ authenticated: false, unreadMessages: 0, unreadTickets: 0, messages: [], tickets: [] });
+  }
+
+  const [msgsRes, ticketsRes] = await Promise.all([
+    c.env.DB_USER.prepare(
+      `SELECT m.id, m.recipient_user_id, m.category, m.title, m.body, m.link_url, m.is_pinned, m.created_at,
+              CASE WHEN r.user_id IS NOT NULL THEN 1 ELSE 0 END AS is_read
+       FROM site_messages m
+       LEFT JOIN site_message_reads r ON r.message_id = m.id AND r.user_id = ?
+       WHERE m.is_published = 1 AND (m.recipient_user_id IS NULL OR m.recipient_user_id = ?)
+       ORDER BY m.is_pinned DESC, m.created_at DESC
+       LIMIT 80`
+    )
+      .bind(user.id, user.id)
+      .all<{
+        id: string;
+        recipient_user_id: string | null;
+        category: string;
+        title: string;
+        body: string;
+        link_url: string;
+        is_pinned: number;
+        created_at: string;
+        is_read: number;
+      }>(),
+    c.env.DB_USER.prepare(
+      `SELECT t.id, t.ticket_no, t.category, t.subject, t.related_url, t.status, t.unread_by_user, t.created_at, t.updated_at,
+              (SELECT count(*) FROM ticket_replies tr WHERE tr.ticket_id = t.id) AS reply_count
+       FROM support_tickets t
+       WHERE t.user_id = ?
+       ORDER BY t.updated_at DESC
+       LIMIT 60`
+    )
+      .bind(user.id)
+      .all<{
+        id: string;
+        ticket_no: string;
+        category: string;
+        subject: string;
+        related_url: string;
+        status: string;
+        unread_by_user: number;
+        created_at: string;
+        updated_at: string;
+        reply_count: number;
+      }>(),
+  ]);
+
+  const messages = msgsRes.results || [];
+  const tickets = ticketsRes.results || [];
+  const unreadMessages = messages.filter((m) => !m.is_read).length;
+  const unreadTickets = tickets.filter((t) => t.unread_by_user === 1).length;
+
+  return c.json({
+    authenticated: true,
+    unreadMessages,
+    unreadTickets,
+    messages,
+    tickets,
+  });
+});
+
+app.post("/v1/inbox/messages/:id/read", async (c) => {
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  if (!user) return c.json({ error: "unauthorized" }, 401);
+  const id = c.req.param("id");
+  const nowIso = new Date().toISOString();
+  await c.env.DB_USER.prepare(
+    "INSERT OR IGNORE INTO site_message_reads (message_id, user_id, read_at) VALUES (?, ?, ?)"
+  )
+    .bind(id, user.id, nowIso)
+    .run();
+  return c.json({ ok: true });
+});
+
+app.post("/v1/inbox/messages/read-all", async (c) => {
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  if (!user) return c.json({ error: "unauthorized" }, 401);
+  const nowIso = new Date().toISOString();
+  await c.env.DB_USER.prepare(
+    `INSERT OR IGNORE INTO site_message_reads (message_id, user_id, read_at)
+     SELECT id, ?, ? FROM site_messages
+     WHERE is_published = 1 AND (recipient_user_id IS NULL OR recipient_user_id = ?)`
+  )
+    .bind(user.id, nowIso, user.id)
+    .run();
+  return c.json({ ok: true });
+});
+
+const CreateTicketSchema = z.object({
+  category: z.enum(["question", "content", "account", "suggestion", "other"]).default("question"),
+  subject: z.string().trim().min(2, "请填写工单标题（至少2个字）").max(100),
+  body: z.string().trim().min(4, "请详细描述问题内容（至少4个字）").max(2000),
+  relatedUrl: z.string().trim().max(240).optional().default(""),
+});
+
+app.post("/v1/tickets", async (c) => {
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  if (!user) return c.json({ error: "请先登录后提交工单" }, 401);
+
+  const parsed = CreateTicketSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message || "表单填写有误" }, 400);
+
+  const openCnt = await c.env.DB_USER.prepare(
+    "SELECT count(*) AS cnt FROM support_tickets WHERE user_id = ? AND status != 'closed'"
+  )
+    .bind(user.id)
+    .first<{ cnt: number }>();
+  if ((openCnt?.cnt ?? 0) >= 15) {
+    return c.json({ error: "您当前未完结工单较多，请在已有工单内补充或等待处理" }, 429);
+  }
+
+  const nowIso = new Date().toISOString();
+  const ticketId = `tkt_${randomHex(8)}`;
+  const replyId = `tr_${randomHex(8)}`;
+  const datePart = beijingDate().replace(/-/g, "").slice(2);
+  const ticketNo = `GD-${datePart}-${randomHex(2).toUpperCase()}`;
+  const d = parsed.data;
+
+  await c.env.DB_USER.batch([
+    c.env.DB_USER.prepare(
+      `INSERT INTO support_tickets
+        (id, ticket_no, user_id, category, subject, related_url, status, unread_by_user, unread_by_admin, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'open', 0, 1, ?, ?)`
+    ).bind(ticketId, ticketNo, user.id, d.category, d.subject, d.relatedUrl, nowIso, nowIso),
+    c.env.DB_USER.prepare(
+      `INSERT INTO ticket_replies (id, ticket_id, sender_id, sender_role, body, created_at)
+       VALUES (?, ?, ?, 'learner', ?, ?)`
+    ).bind(replyId, ticketId, user.id, d.body, nowIso),
+  ]);
+
+  return c.json({ ok: true, id: ticketId, ticketNo });
+});
+
+app.get("/v1/tickets/:id", async (c) => {
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  if (!user) return c.json({ error: "unauthorized" }, 401);
+  const id = c.req.param("id");
+  const viewer = c.req.query("viewer") || "learner";
+
+  const ticket = await c.env.DB_USER.prepare(
+    `SELECT t.*, u.nickname AS user_nickname
+     FROM support_tickets t
+     LEFT JOIN users u ON u.id = t.user_id
+     WHERE t.id = ? LIMIT 1`
+  )
+    .bind(id)
+    .first<{
+      id: string;
+      ticket_no: string;
+      user_id: string;
+      user_nickname: string;
+      category: string;
+      subject: string;
+      related_url: string;
+      status: string;
+      unread_by_user: number;
+      unread_by_admin: number;
+      created_at: string;
+      updated_at: string;
+    }>();
+
+  if (!ticket) return c.json({ error: "工单不存在" }, 404);
+  if (user.role !== "admin" && ticket.user_id !== user.id) {
+    return c.json({ error: "forbidden" }, 403);
+  }
+
+  if (viewer === "admin" && user.role === "admin" && ticket.unread_by_admin === 1) {
+    await c.env.DB_USER.prepare("UPDATE support_tickets SET unread_by_admin = 0 WHERE id = ?").bind(id).run();
+    ticket.unread_by_admin = 0;
+  } else if (viewer !== "admin" && ticket.user_id === user.id && ticket.unread_by_user === 1) {
+    await c.env.DB_USER.prepare("UPDATE support_tickets SET unread_by_user = 0 WHERE id = ?").bind(id).run();
+    ticket.unread_by_user = 0;
+  }
+
+  const repliesRes = await c.env.DB_USER.prepare(
+    `SELECT tr.id, tr.sender_id, tr.sender_role, tr.body, tr.created_at, u.nickname AS sender_nickname
+     FROM ticket_replies tr
+     LEFT JOIN users u ON u.id = tr.sender_id
+     WHERE tr.ticket_id = ?
+     ORDER BY tr.created_at ASC`
+  )
+    .bind(id)
+    .all();
+
+  return c.json({ ok: true, ticket, replies: repliesRes.results || [] });
+});
+
+app.post("/v1/tickets/:id/reply", async (c) => {
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  if (!user) return c.json({ error: "unauthorized" }, 401);
+  const id = c.req.param("id");
+  const payload = (await c.req.json().catch(() => ({}))) as {
+    body?: string;
+    asAdmin?: boolean;
+    closeTicket?: boolean;
+  };
+  const text = (payload.body || "").trim();
+  if (text.length < 1 || text.length > 2000) {
+    return c.json({ error: "请输入回复内容（1–2000字）" }, 400);
+  }
+
+  const ticket = await c.env.DB_USER.prepare("SELECT id, user_id, status FROM support_tickets WHERE id = ? LIMIT 1")
+    .bind(id)
+    .first<{ id: string; user_id: string; status: string }>();
+  if (!ticket) return c.json({ error: "工单不存在" }, 404);
+  if (user.role !== "admin" && ticket.user_id !== user.id) {
+    return c.json({ error: "forbidden" }, 403);
+  }
+
+  const isAdminReply = user.role === "admin" && Boolean(payload.asAdmin);
+  if (!isAdminReply && ticket.status === "closed") {
+    return c.json({ error: "该工单已完结，如有新问题请提交新工单" }, 409);
+  }
+
+  const nowIso = new Date().toISOString();
+  const replyId = `tr_${randomHex(8)}`;
+  const nextStatus = isAdminReply ? (payload.closeTicket ? "closed" : "replied") : "open";
+  const unreadByUser = isAdminReply ? 1 : 0;
+  const unreadByAdmin = isAdminReply ? 0 : 1;
+
+  await c.env.DB_USER.batch([
+    c.env.DB_USER.prepare(
+      `INSERT INTO ticket_replies (id, ticket_id, sender_id, sender_role, body, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    ).bind(replyId, id, user.id, isAdminReply ? "admin" : "learner", text, nowIso),
+    c.env.DB_USER.prepare(
+      `UPDATE support_tickets
+       SET status = ?, unread_by_user = ?, unread_by_admin = ?, updated_at = ?
+       WHERE id = ?`
+    ).bind(nextStatus, unreadByUser, unreadByAdmin, nowIso, id),
+  ]);
+
+  return c.json({ ok: true, status: nextStatus });
+});
+
+app.post("/v1/tickets/:id/close", async (c) => {
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  if (!user) return c.json({ error: "unauthorized" }, 401);
+  const id = c.req.param("id");
+  const ticket = await c.env.DB_USER.prepare("SELECT id, user_id FROM support_tickets WHERE id = ? LIMIT 1")
+    .bind(id)
+    .first<{ id: string; user_id: string }>();
+  if (!ticket) return c.json({ error: "工单不存在" }, 404);
+  if (user.role !== "admin" && ticket.user_id !== user.id) {
+    return c.json({ error: "forbidden" }, 403);
+  }
+  const nowIso = new Date().toISOString();
+  await c.env.DB_USER.prepare(
+    "UPDATE support_tickets SET status = 'closed', unread_by_user = 0, unread_by_admin = 0, updated_at = ? WHERE id = ?"
+  )
+    .bind(nowIso, id)
+    .run();
+  return c.json({ ok: true, status: "closed" });
+});
+
+// Super-Admin: Site Messages CRUD & Tickets List
+const AdminSiteMessageSchema = z.object({
+  id: z.string().trim().max(64).optional(),
+  recipientUserId: z.string().trim().max(64).nullable().optional().default(null),
+  category: z.enum(["notice", "update", "exam", "personal"]).default("notice"),
+  title: z.string().trim().min(2, "请填写站内信标题").max(120),
+  body: z.string().trim().min(2, "请填写站内信正文").max(4000),
+  linkUrl: z.string().trim().max(240).optional().default(""),
+  isPinned: z.boolean().optional().default(false),
+  isPublished: z.boolean().optional().default(true),
+});
+
+app.get("/v1/admin/messages", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return c.json({ error: "forbidden" }, 403);
+
+  const res = await c.env.DB_USER.prepare(
+    `SELECT m.*, u.nickname AS recipient_nickname,
+            (SELECT count(*) FROM site_message_reads r WHERE r.message_id = m.id) AS read_count
+     FROM site_messages m
+     LEFT JOIN users u ON u.id = m.recipient_user_id
+     ORDER BY m.is_pinned DESC, m.created_at DESC
+     LIMIT 100`
+  ).all();
+
+  return c.json({ ok: true, messages: res.results || [] });
+});
+
+app.post("/v1/admin/messages", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return c.json({ error: "forbidden" }, 403);
+  const parsed = AdminSiteMessageSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message || "参数有误" }, 400);
+
+  const d = parsed.data;
+  const id = d.id?.trim() || `msg_${randomHex(8)}`;
+  const recipientId = d.recipientUserId && d.recipientUserId.trim() ? d.recipientUserId.trim() : null;
+  const nowIso = new Date().toISOString();
+
+  await c.env.DB_USER.prepare(
+    `INSERT INTO site_messages
+      (id, sender_id, recipient_user_id, category, title, body, link_url, is_pinned, is_published, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+      recipient_user_id = excluded.recipient_user_id,
+      category = excluded.category,
+      title = excluded.title,
+      body = excluded.body,
+      link_url = excluded.link_url,
+      is_pinned = excluded.is_pinned,
+      is_published = excluded.is_published,
+      updated_at = excluded.updated_at`
+  )
+    .bind(
+      id,
+      admin.id,
+      recipientId,
+      d.category,
+      d.title,
+      d.body,
+      d.linkUrl,
+      d.isPinned ? 1 : 0,
+      d.isPublished ? 1 : 0,
+      nowIso,
+      nowIso
+    )
+    .run();
+
+  return c.json({ ok: true, id });
+});
+
+app.delete("/v1/admin/messages/:id", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return c.json({ error: "forbidden" }, 403);
+  const id = c.req.param("id");
+  await c.env.DB_USER.prepare("DELETE FROM site_messages WHERE id = ?").bind(id).run();
+  return c.json({ ok: true });
+});
+
+app.get("/v1/admin/tickets", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return c.json({ error: "forbidden" }, 403);
+  const status = c.req.query("status") || "";
+
+  const sql = status
+    ? `SELECT t.*, u.nickname AS user_nickname,
+              (SELECT count(*) FROM ticket_replies tr WHERE tr.ticket_id = t.id) AS reply_count
+       FROM support_tickets t
+       LEFT JOIN users u ON u.id = t.user_id
+       WHERE t.status = ?
+       ORDER BY t.unread_by_admin DESC, t.updated_at DESC
+       LIMIT 100`
+    : `SELECT t.*, u.nickname AS user_nickname,
+              (SELECT count(*) FROM ticket_replies tr WHERE tr.ticket_id = t.id) AS reply_count
+       FROM support_tickets t
+       LEFT JOIN users u ON u.id = t.user_id
+       ORDER BY t.unread_by_admin DESC,
+                CASE WHEN t.status = 'open' THEN 0 WHEN t.status = 'replied' THEN 1 ELSE 2 END,
+                t.updated_at DESC
+       LIMIT 100`;
+
+  const res = status
+    ? await c.env.DB_USER.prepare(sql).bind(status).all()
+    : await c.env.DB_USER.prepare(sql).all();
+
+  return c.json({ ok: true, tickets: res.results || [] });
+});
+
+// ============================================================
+// 9. Bookmarks (Study Notes, Rewrite Notes, Questions, Cases)
+// ============================================================
+
+app.get("/v1/bookmarks", async (c) => {
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  if (!user) return c.json({ authenticated: false, items: [] });
+
+  const bmRes = await c.env.DB_USER.prepare(
+    "SELECT entity_type, entity_id, created_at FROM bookmarks WHERE user_id = ? ORDER BY created_at DESC LIMIT 200"
+  )
+    .bind(user.id)
+    .all<{ entity_type: "article" | "question" | "case"; entity_id: string; created_at: string }>();
+
+  const rows = bmRes.results || [];
+  if (rows.length === 0) return c.json({ authenticated: true, items: [] });
+
+  const articleIds = rows.filter((r) => r.entity_type === "article").map((r) => r.entity_id);
+  const questionIds = rows.filter((r) => r.entity_type === "question").map((r) => r.entity_id);
+  const caseIds = rows.filter((r) => r.entity_type === "case").map((r) => r.entity_id);
+
+  const [articlesMap, questionsMap, casesMap] = await Promise.all([
+    articleIds.length > 0
+      ? c.env.DB_CONTENT.prepare(
+          `SELECT id, series, slug, number, title, subject, chapter_path FROM articles WHERE id IN (${articleIds
+            .map(() => "?")
+            .join(",")})`
+        )
+          .bind(...articleIds)
+          .all<{
+            id: string;
+            series: string;
+            slug: string;
+            number: number | null;
+            title: string;
+            subject: string;
+            chapter_path: string;
+          }>()
+          .then((r) => new Map((r.results || []).map((x) => [x.id, x])))
+      : Promise.resolve(new Map()),
+    questionIds.length > 0
+      ? c.env.DB_CONTENT.prepare(
+          `SELECT id, source_label, question_type, chapter_code, section_code, stem FROM questions WHERE id IN (${questionIds
+            .map(() => "?")
+            .join(",")})`
+        )
+          .bind(...questionIds)
+          .all<{
+            id: string;
+            source_label: string;
+            question_type: string;
+            chapter_code: string | null;
+            section_code: string;
+            stem: string;
+          }>()
+          .then((r) => new Map((r.results || []).map((x) => [x.id, x])))
+      : Promise.resolve(new Map()),
+    caseIds.length > 0
+      ? c.env.DB_CONTENT.prepare(
+          `SELECT id, year, term, batch, topic, label FROM cases WHERE id IN (${caseIds.map(() => "?").join(",")})`
+        )
+          .bind(...caseIds)
+          .all<{ id: string; year: number; term: string; batch: number; topic: string; label: string }>()
+          .then((r) => new Map((r.results || []).map((x) => [x.id, x])))
+      : Promise.resolve(new Map()),
+  ]);
+
+  const items = rows
+    .map((r) => {
+      if (r.entity_type === "article") {
+        const a = articlesMap.get(r.entity_id);
+        if (!a) return null;
+        return {
+          entityType: "article" as const,
+          entityId: r.entity_id,
+          category: a.series === "study" ? "study" : a.series === "notes" ? "notes" : "blog",
+          title: a.subject || a.title,
+          subtitle: a.chapter_path || "",
+          url: `/${a.series}/${a.slug}/`,
+          createdAt: r.created_at,
+        };
+      }
+      if (r.entity_type === "question") {
+        const q = questionsMap.get(r.entity_id);
+        if (!q) return null;
+        const preview = q.stem.replace(/\s+/g, " ").slice(0, 68);
+        return {
+          entityType: "question" as const,
+          entityId: r.entity_id,
+          category: "question" as const,
+          title: preview + (q.stem.length > 68 ? "…" : ""),
+          subtitle: `${q.source_label || q.question_type}${q.chapter_code ? ` · 第 ${q.chapter_code} 章` : ""}`,
+          url: `/exams/questions/${q.id}/`,
+          createdAt: r.created_at,
+        };
+      }
+      const cs = casesMap.get(r.entity_id);
+      if (!cs) return null;
+      return {
+        entityType: "case" as const,
+        entityId: r.entity_id,
+        category: "case" as const,
+        title: cs.topic,
+        subtitle: `${cs.year}年${cs.term}半年${cs.batch ? `第${cs.batch}批` : ""} · ${cs.label}`,
+        url: `/exams/cases/${cs.id}/`,
+        createdAt: r.created_at,
+      };
+    })
+    .filter(Boolean);
+
+  return c.json({ authenticated: true, items });
+});
+
+const ToggleBookmarkSchema = z.object({
+  entityType: z.enum(["article", "question", "case"]),
+  entityId: z.string().trim().min(2).max(100),
+});
+
+app.post("/v1/bookmarks/toggle", async (c) => {
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  if (!user) return c.json({ error: "请先登录后收藏" }, 401);
+
+  const parsed = ToggleBookmarkSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "参数有误" }, 400);
+  const { entityType, entityId } = parsed.data;
+
+  const existing = await c.env.DB_USER.prepare(
+    "SELECT 1 FROM bookmarks WHERE user_id = ? AND entity_type = ? AND entity_id = ? LIMIT 1"
+  )
+    .bind(user.id, entityType, entityId)
+    .first();
+
+  if (existing) {
+    await c.env.DB_USER.prepare(
+      "DELETE FROM bookmarks WHERE user_id = ? AND entity_type = ? AND entity_id = ?"
+    )
+      .bind(user.id, entityType, entityId)
+      .run();
+    return c.json({ ok: true, bookmarked: false });
+  }
+
+  await c.env.DB_USER.prepare(
+    "INSERT OR IGNORE INTO bookmarks (user_id, entity_type, entity_id) VALUES (?, ?, ?)"
+  )
+    .bind(user.id, entityType, entityId)
+    .run();
+  return c.json({ ok: true, bookmarked: true });
+});
+
+// ============================================================
+// 10. Optional Learner Custom Username/Email + Password Auth
+// ============================================================
+
+const RESERVED_LOGIN_IDS = new Set([
+  "admin",
+  "rkgxadmin",
+  "root",
+  "system",
+  "support",
+  "superadmin",
+  "administrator",
+]);
+
+const LoginIdSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(3, "账号至少 3 个字符")
+  .max(64, "账号最多 64 个字符")
+  .regex(/^[a-z0-9._@+-]+$/, "账号仅支持字母、数字、点、下划线或邮箱格式");
+
+const PasswordAuthSchema = z.object({
+  loginId: LoginIdSchema,
+  password: z.string().min(6, "密码至少 6 位").max(64, "密码最多 64 位"),
+});
+
+app.post("/v1/auth/password/login", async (c) => {
+  const parsed = PasswordAuthSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json({ error: parsed.error.issues[0]?.message || "请输入正确的账号和密码" }, 400);
+  }
+  const { loginId, password } = parsed.data;
+
+  const row = await c.env.DB_USER.prepare(
+    `SELECT uc.user_id, uc.password_hash, u.nickname, u.role
+     FROM user_credentials uc
+     JOIN users u ON u.id = uc.user_id
+     WHERE uc.login_id = ? LIMIT 1`
+  )
+    .bind(loginId)
+    .first<{ user_id: string; password_hash: string; nickname: string; role: string }>();
+
+  if (!row || !(await verifyPassword(password, row.password_hash))) {
+    return c.json({ error: "账号或密码错误" }, 401);
+  }
+
+  const sessionToken = await createSessionForUserId(
+    c.env.DB_USER,
+    row.user_id,
+    c.req.header("user-agent") || ""
+  );
+  const secure = new URL(c.req.url).protocol === "https:";
+  return new Response(
+    JSON.stringify({ ok: true, user: { id: row.user_id, nickname: row.nickname, role: row.role } }),
+    {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Set-Cookie": buildSessionCookie(sessionToken, secure),
+      },
+    }
+  );
+});
+
+app.get("/v1/me/credentials", async (c) => {
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  if (!user) return c.json({ error: "auth_required" }, 401);
+  const row = await c.env.DB_USER.prepare("SELECT login_id FROM user_credentials WHERE user_id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ login_id: string }>();
+  return c.json({ ok: true, hasPassword: Boolean(row), loginId: row?.login_id || "" });
+});
+
+app.post("/v1/me/credentials", async (c) => {
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  if (!user) return c.json({ error: "auth_required" }, 401);
+
+  // Only WeChat-verified learners (or admins) may bind a custom username/password
+  if (user.role !== "admin") {
+    const wxLinked = await c.env.DB_USER.prepare(
+      "SELECT 1 FROM wechat_identities WHERE user_id = ? LIMIT 1"
+    )
+      .bind(user.id)
+      .first();
+    if (!wxLinked) {
+      return c.json({ error: "仅完成微信验证的学员可设置自定义账号密码" }, 403);
+    }
+  }
+  const parsed = PasswordAuthSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json({ error: parsed.error.issues[0]?.message || "账号或密码格式有误" }, 400);
+  }
+  const { loginId, password } = parsed.data;
+  if (RESERVED_LOGIN_IDS.has(loginId)) {
+    return c.json({ error: "该账号为系统保留名称，请换一个" }, 400);
+  }
+
+  const taken = await c.env.DB_USER.prepare(
+    "SELECT user_id FROM user_credentials WHERE login_id = ? AND user_id <> ? LIMIT 1"
+  )
+    .bind(loginId, user.id)
+    .first();
+  if (taken) {
+    return c.json({ error: "该用户名/邮箱已被其他学员占用，请换一个" }, 409);
+  }
+
+  const passwordHash = await hashPassword(password);
+  const nowIso = new Date().toISOString();
+  await c.env.DB_USER.prepare(
+    `INSERT INTO user_credentials (user_id, login_id, password_hash, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET
+       login_id = excluded.login_id,
+       password_hash = excluded.password_hash,
+       updated_at = excluded.updated_at`
+  )
+    .bind(user.id, loginId, passwordHash, nowIso, nowIso)
+    .run();
+
+  return c.json({ ok: true, loginId });
+});
+
+export default app;

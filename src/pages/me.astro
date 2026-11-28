@@ -1,0 +1,187 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import AccountCredentialsForm from "@/components/AccountCredentialsForm";
+import BookmarksPanel from "@/components/BookmarksPanel";
+import ProfileEditor from "@/components/ProfileEditor";
+
+const user = Astro.locals.user;
+if (!user) {
+  return Astro.redirect("/login/?next=/me/");
+}
+
+const dbUser = Astro.locals.runtime.env.DB_USER;
+const dbContent = Astro.locals.runtime.env.DB_CONTENT;
+
+const [summary, byChapter, reviewStats, chaptersRes, credRow, profileRewardRes] = await Promise.all([
+  dbUser
+    .prepare(
+      `SELECT count(*) AS total,
+              sum(CASE WHEN is_correct = 1 THEN 1 ELSE 0 END) AS correct,
+              sum(CASE WHEN is_guessed = 1 THEN 1 ELSE 0 END) AS guessed
+       FROM attempts WHERE user_id = ?`
+    )
+    .bind(user.id)
+    .first<{ total: number; correct: number | null; guessed: number | null }>(),
+  dbUser
+    .prepare(
+      `SELECT chapter_code, count(*) AS total,
+              sum(CASE WHEN is_correct = 1 THEN 1 ELSE 0 END) AS correct
+       FROM attempts WHERE user_id = ? AND chapter_code <> ''
+       GROUP BY chapter_code ORDER BY CAST(chapter_code AS INTEGER)`
+    )
+    .bind(user.id)
+    .all<{ chapter_code: string; total: number; correct: number }>(),
+  dbUser
+    .prepare(
+      `SELECT sum(CASE WHEN stage = 1 THEN 1 ELSE 0 END) AS stage1,
+              sum(CASE WHEN stage = 2 THEN 1 ELSE 0 END) AS stage2,
+              sum(CASE WHEN stage = 3 THEN 1 ELSE 0 END) AS mastered
+       FROM review_queue WHERE user_id = ?`
+    )
+    .bind(user.id)
+    .first<{ stage1: number | null; stage2: number | null; mastered: number | null }>(),
+  dbContent.prepare("SELECT code, title FROM chapters").all<{ code: string; title: string }>(),
+  dbUser
+    .prepare("SELECT login_id FROM user_credentials WHERE user_id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ login_id: string }>()
+    .catch(() => null),
+  dbUser
+    .prepare(
+      `SELECT event_key FROM point_ledger
+       WHERE user_id = ? AND event_key IN ('profile:nickname', 'profile:target_exam', 'profile:daily_goal')`
+    )
+    .bind(user.id)
+    .all<{ event_key: string }>()
+    .catch(() => ({ results: [] as { event_key: string }[] })),
+]);
+
+const claimedKeys = new Set((profileRewardRes?.results || []).map((r) => r.event_key));
+const claimedNickname = claimedKeys.has("profile:nickname");
+const claimedTargetExam = claimedKeys.has("profile:target_exam");
+const claimedDailyGoal = claimedKeys.has("profile:daily_goal");
+
+const chapterMap = Object.fromEntries((chaptersRes.results || []).map((c) => [c.code, c.title]));
+const total = summary?.total ?? 0;
+const correct = summary?.correct ?? 0;
+const acc = total > 0 ? Math.round((correct / total) * 100) : 0;
+const openReset = Astro.url.searchParams.get("reset") === "1";
+---
+
+<BaseLayout title="个人中心" activeNav="me">
+  <section class="wrap section-block">
+    <div class="card" style="margin-bottom:24px;">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:16px;">
+        <div style="display:flex;align-items:center;gap:14px;">
+          <div style="width:52px;height:52px;border-radius:16px;background:var(--brand-solid);color:#fff;display:grid;place-items:center;font-size:20px;font-weight:700;">
+            {user.nickname.slice(0, 1)}
+          </div>
+          <div>
+            <h1 class="serif" style="margin:0;font-size:22px;">{user.nickname}</h1>
+            <div style="font-size:13px;color:var(--ink-muted);margin-top:3px;">
+              目标考期：{user.targetExam} · 每日目标 {user.dailyGoal} 题 ·{" "}
+              <strong style="color:var(--accent-amber);">🪙 {user.gxCoinsBalance} GX 币</strong> ·{" "}
+              <strong style="color:var(--brand);">✦ {user.pointsBalance} 积分</strong>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <a href="/messages/" class="btn btn-primary btn-sm">消息与提问</a>
+          <a href="/review/" class="btn btn-secondary btn-sm">错题复习</a>
+          <button type="button" id="logout-btn" class="btn btn-secondary btn-sm">退出登录</button>
+        </div>
+      </div>
+
+      <ProfileEditor
+        client:load
+        initialNickname={user.nickname}
+        initialTargetExam={user.targetExam}
+        initialDailyGoal={user.dailyGoal}
+        claimedNickname={claimedNickname}
+        claimedTargetExam={claimedTargetExam}
+        claimedDailyGoal={claimedDailyGoal}
+      />
+
+      <AccountCredentialsForm
+        client:load
+        initialLoginId={credRow?.login_id || ""}
+        defaultOpen={openReset}
+      />
+    </div>
+
+    <div class="grid-4" style="margin-bottom:28px;">
+      <div class="card">
+        <div style="font-size:12.5px;color:var(--ink-muted);">累计做题</div>
+        <div class="tabular" style="font-size:28px;font-weight:700;margin-top:4px;">{total}</div>
+      </div>
+      <div class="card">
+        <div style="font-size:12.5px;color:var(--ink-muted);">正确率</div>
+        <div class="tabular" style="font-size:28px;font-weight:700;margin-top:4px;color:var(--ok);">{acc}%</div>
+      </div>
+      <div class="card">
+        <div style="font-size:12.5px;color:var(--ink-muted);">待复习错题</div>
+        <div class="tabular" style="font-size:28px;font-weight:700;margin-top:4px;color:var(--accent-amber);">
+          {(reviewStats?.stage1 ?? 0) + (reviewStats?.stage2 ?? 0)}
+        </div>
+      </div>
+      <div class="card">
+        <div style="font-size:12.5px;color:var(--ink-muted);">已掌握错题</div>
+        <div class="tabular" style="font-size:28px;font-weight:700;margin-top:4px;color:var(--brand);">
+          {reviewStats?.mastered ?? 0}
+        </div>
+      </div>
+    </div>
+
+    <BookmarksPanel client:load />
+
+    <div class="card">
+      <h2 style="margin:0 0 14px;font-size:18px;">各章练习记录</h2>
+      {(byChapter.results || []).length === 0 ? (
+        <p style="margin:0;color:var(--ink-muted);font-size:14px;">
+          还没有做题记录。<a href="/learn/" style="color:var(--brand);text-decoration:underline;">去按章练习 →</a>
+        </p>
+      ) : (
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>章节</th>
+                <th>作答题数</th>
+                <th>答对题数</th>
+                <th>正确率</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(byChapter.results || []).map((row) => {
+                const rate = row.total > 0 ? Math.round((row.correct / row.total) * 100) : 0;
+                return (
+                  <tr>
+                    <td>
+                      <strong>第 {row.chapter_code} 章</strong> {chapterMap[row.chapter_code] || ""}
+                    </td>
+                    <td class="tabular">{row.total}</td>
+                    <td class="tabular">{row.correct}</td>
+                    <td class="tabular">{rate}%</td>
+                    <td>
+                      <a href={`/learn/?chapter=${row.chapter_code}`} style="color:var(--brand);font-weight:600;">
+                        继续巩固 →
+                      </a>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  </section>
+
+  <script is:inline>
+    document.getElementById("logout-btn")?.addEventListener("click", async () => {
+      await fetch("/api/v1/auth/logout", { method: "POST" });
+      window.location.href = "/";
+    });
+  </script>
+</BaseLayout>

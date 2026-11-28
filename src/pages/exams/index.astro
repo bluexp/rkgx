@@ -1,0 +1,249 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+
+const db = Astro.locals.runtime.env.DB_CONTENT;
+const dbUser = Astro.locals.runtime.env.DB_USER;
+const user = Astro.locals.user;
+const isGuest = !user;
+const EXAM_FREE_LIMIT = 3;
+const activePaper = Astro.url.searchParams.get("paper") || "";
+
+const [papersRes, verRow] = await Promise.all([
+  db
+    .prepare("SELECT * FROM papers WHERE subject = '综合知识' ORDER BY year DESC, term, batch")
+    .all<{
+      id: string;
+      year: number;
+      term: string;
+      batch: number;
+      source_kind: string;
+      observed_numbers: number;
+      absent_numbers_json: string;
+    }>(),
+  db.prepare("SELECT value FROM site_meta WHERE key = 'exam_bank_version'").first<{ value: string }>(),
+]);
+const papers = papersRes.results || [];
+const examVersion = verRow?.value || "1.0.1";
+
+let paperQuestions: {
+  id: string;
+  source_number: number;
+  source_label: string;
+  section_code: string;
+  textbook_print_page: number | null;
+  stem: string;
+  is_scorable: number;
+}[] = [];
+
+const statusMap = new Map<string, "ok" | "err">();
+
+if (activePaper) {
+  const qRes = await db
+    .prepare(
+      `SELECT id, source_number, source_label, section_code, textbook_print_page, stem, is_scorable
+       FROM questions WHERE paper_id = ? ORDER BY source_number`
+    )
+    .bind(activePaper)
+    .all<typeof paperQuestions[number]>();
+  paperQuestions = qRes.results || [];
+
+  if (user && paperQuestions.length > 0) {
+    const placeholders = paperQuestions.map(() => "?").join(",");
+    const attRes = await dbUser
+      .prepare(
+        `SELECT question_id, is_correct
+         FROM attempts
+         WHERE user_id = ? AND question_id IN (${placeholders})
+         ORDER BY created_at ASC`
+      )
+      .bind(user.id, ...paperQuestions.map((q) => q.id))
+      .all<{ question_id: string; is_correct: number }>();
+    for (const row of attRes.results || []) {
+      statusMap.set(row.question_id, row.is_correct ? "ok" : "err");
+    }
+  }
+}
+
+const doneCount = paperQuestions.filter((q) => statusMap.has(q.id)).length;
+const okCount = paperQuestions.filter((q) => statusMap.get(q.id) === "ok").length;
+const nextUnanswered =
+  paperQuestions.find((q, idx) => !(isGuest && idx >= EXAM_FREE_LIMIT) && !statusMap.has(q.id)) ||
+  paperQuestions[0];
+const pctDone = paperQuestions.length > 0 ? Math.round((doneCount / paperQuestions.length) * 100) : 0;
+const paperProgressStyle = `width:${pctDone}%;height:100%;border-radius:999px;background:var(--brand);transition:width 0.3s;`;
+
+function paperTitle(p: { year: number; term: string; batch: number }) {
+  return `${p.year} 年${p.term}半年${p.batch ? `第 ${p.batch} 批` : ""}`;
+}
+---
+
+<BaseLayout title="题库 · 历年真题与专题" activeNav="exams">
+  <section class="wrap section-block">
+    <div class="section-head">
+      <div>
+        <h1 class="serif" style="margin:0;font-size:28px;">题库与专题训练</h1>
+        <p class="section-sub">按考试批次做历年真题，或切换章节练习、下午案例与计算专题</p>
+      </div>
+    </div>
+
+    <!-- Sub-Navigation Pills -->
+    <div class="filter-bar">
+      <a href="/exams/" class:list={["pill-link", { active: !activePaper }]}>历年真题 (11套)</a>
+      <a href="/learn/" class="pill-link">按章练习</a>
+      <a href="/exams/cases/" class="pill-link">下午案例 (33题)</a>
+      <a href="/exams/calculations/" class="pill-link">计算专题 (10讲)</a>
+      <a href="/exams/original/" class="pill-link">原创练习 (192题)</a>
+      <a href="/exams/textbook/" class="pill-link">教材课后题 (225题)</a>
+      <a href="/exams/supplement/" class="pill-link">超纲新题 (28题)</a>
+      <a href="/exams/figures/" class="pill-link">速查图表 (49张)</a>
+    </div>
+
+    {isGuest && (
+      <div class="guest-preview-bar">
+        <span>未登录仅可免费试看前 {EXAM_FREE_LIMIT} 套试卷 / 前 {EXAM_FREE_LIMIT} 题，其余内容已置灰，微信免费登录后即可全部解锁。</span>
+        <a href={`/login/?next=${encodeURIComponent(activePaper ? `/exams/?paper=${activePaper}` : "/exams/")}`} class="btn btn-primary btn-sm">
+          免费登录解锁 →
+        </a>
+      </div>
+    )}
+
+    {!activePaper ? (
+      <div class="grid-3">
+        {papers.map((p, idx) => {
+          const locked = isGuest && idx >= EXAM_FREE_LIMIT;
+          const href = locked ? `/login/?next=${encodeURIComponent(`/exams/?paper=${p.id}`)}` : `/exams/?paper=${p.id}`;
+          return (
+            <a href={href} class:list={["card card-link", { "card-locked": locked }]}>
+              <div class="card-kicker">
+                {locked ? (
+                  <span class="badge badge-muted">🔒 登录后查看</span>
+                ) : (
+                  <span class="badge badge-brand">上午选择题</span>
+                )}
+                <span class="mono tabular">{p.observed_numbers} 题</span>
+              </div>
+              <h2 class="card-title">{paperTitle(p)}</h2>
+              <p class="card-desc">上午综合知识真题，逐题附解析与教材页码。</p>
+              <div class="card-foot">
+                <span></span>
+                <span style={`color:${locked ? "var(--ink-muted)" : "var(--brand)"};font-weight:600;`}>
+                  {locked ? "登录解锁 →" : "开始做题 →"}
+                </span>
+              </div>
+            </a>
+          );
+        })}
+      </div>
+    ) : (
+      <div class="q-workspace">
+        {/* Left: Compact Hairline-Divided Question List */}
+        <div class="q-list-card">
+          <div style="padding:16px 18px;border-bottom:1px solid var(--border-hairline);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">
+            <div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <a href="/exams/" style="font-size:12.5px;color:var(--brand);font-weight:600;">← 全部试卷</a>
+                <span style="color:var(--border-strong);">|</span>
+                <span class="tabular" style="font-size:12.5px;color:var(--ink-muted);">
+                  共 {paperQuestions.length} 题{user ? ` · 已做 ${doneCount} 题 · 答对 ${okCount} 题` : ""}
+                </span>
+              </div>
+              <h2 style="margin:4px 0 0;font-size:19px;font-weight:700;">
+                {paperTitle(papers.find((p) => p.id === activePaper) || { year: 2026, term: "上", batch: 1 })} · 综合知识
+              </h2>
+            </div>
+            {nextUnanswered && (
+              <a
+                href={`/exams/questions/${nextUnanswered.id}/?paper=${activePaper}`}
+                class="btn btn-primary btn-sm"
+              >
+                {doneCount > 0 ? `继续第 ${nextUnanswered.source_number} 题 →` : "从第 1 题开始做 →"}
+              </a>
+            )}
+          </div>
+
+          {user && (
+            <div style="height:3px;background:var(--bg-subtle);overflow:hidden;">
+              <div style={paperProgressStyle} />
+            </div>
+          )}
+
+          <div>
+            {paperQuestions.map((q, idx) => {
+              const locked = isGuest && idx >= EXAM_FREE_LIMIT;
+              const st = statusMap.get(q.id);
+              const target = `/exams/questions/${q.id}/?paper=${activePaper}`;
+              const href = locked ? `/login/?next=${encodeURIComponent(target)}` : target;
+              return (
+                <a href={href} class:list={["q-row", { "is-locked": locked }]}>
+                  <span
+                    class:list={[
+                      "q-num",
+                      { "st-ok": !locked && st === "ok", "st-err": !locked && st === "err" },
+                    ]}
+                  >
+                    {locked ? "🔒" : String(q.source_number).padStart(2, "0")}
+                  </span>
+                  <div class="q-row-stem">{q.stem}</div>
+                  <div class="q-row-meta">
+                    {!locked && !q.is_scorable && <span class="badge badge-amber">不计分</span>}
+                    {q.section_code && <span class="badge badge-muted mono">{q.section_code}</span>}
+                    {q.textbook_print_page && (
+                      <span class="badge badge-amber mono tabular">P.{q.textbook_print_page}</span>
+                    )}
+                  </div>
+                </a>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Right: Sticky Answer Sheet Quick-Jump Grid */}
+        <aside class="card q-sheet-card" style="padding:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <strong style="font-size:14px;">答题卡 ({paperQuestions.length})</strong>
+            <span class="tabular" style="font-size:12px;color:var(--ink-muted);">
+              {user ? `${doneCount}/${paperQuestions.length}` : `试看前 ${EXAM_FREE_LIMIT} 题`}
+            </span>
+          </div>
+
+          <div style="display:flex;gap:10px;font-size:11.5px;color:var(--ink-muted);margin-bottom:12px;flex-wrap:wrap;">
+            <span style="display:inline-flex;align-items:center;gap:4px;">
+              <span style="width:8px;height:8px;border-radius:2px;background:var(--ok);display:inline-block;" />答对
+            </span>
+            <span style="display:inline-flex;align-items:center;gap:4px;">
+              <span style="width:8px;height:8px;border-radius:2px;background:var(--err);display:inline-block;" />答错
+            </span>
+            <span style="display:inline-flex;align-items:center;gap:4px;">
+              <span style="width:8px;height:8px;border-radius:2px;background:var(--border-strong);display:inline-block;" />未做
+            </span>
+          </div>
+
+          <div class="q-sheet-grid">
+            {paperQuestions.map((q, idx) => {
+              const locked = isGuest && idx >= EXAM_FREE_LIMIT;
+              const st = statusMap.get(q.id);
+              const target = `/exams/questions/${q.id}/?paper=${activePaper}`;
+              const href = locked ? `/login/?next=${encodeURIComponent(target)}` : target;
+              return (
+                <a
+                  href={href}
+                  title={`第 ${q.source_number} 题`}
+                  class:list={[
+                    "q-sheet-btn",
+                    {
+                      "st-locked": locked,
+                      "st-ok": !locked && st === "ok",
+                      "st-err": !locked && st === "err",
+                    },
+                  ]}
+                >
+                  {q.source_number}
+                </a>
+              );
+            })}
+          </div>
+        </aside>
+      </div>
+    )}
+  </section>
+</BaseLayout>

@@ -1,0 +1,132 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import QuestionRunner, { type QuestionData, type QuestionPart } from "@/components/QuestionRunner";
+import GuestUnlockGate from "@/components/GuestUnlockGate.astro";
+
+const db = Astro.locals.runtime.env.DB_CONTENT;
+const dbUser = Astro.locals.runtime.env.DB_USER;
+const user = Astro.locals.user;
+const qid = Astro.params.id || "";
+const paperParam = Astro.url.searchParams.get("paper") || "";
+const chapterParam = Astro.url.searchParams.get("chapter") || "";
+
+const row = await db
+  .prepare("SELECT * FROM questions WHERE id = ? LIMIT 1")
+  .bind(qid)
+  .first<{
+    id: string;
+    bank_type: string;
+    paper_id: string | null;
+    chapter_code: string | null;
+    section_code: string;
+    textbook_print_page: number | null;
+    source_number: number | null;
+    source_label: string;
+    question_type: string;
+    stem: string;
+    parts_json: string;
+    answer: string;
+    explanation: string;
+    review_status: string;
+    is_scorable: number;
+    stem_table_json: string | null;
+    sources_json: string;
+  }>();
+
+if (!row) return new Response(null, { status: 404 });
+
+const isBookmarked = user
+  ? Boolean(
+      await dbUser
+        .prepare("SELECT 1 FROM bookmarks WHERE user_id = ? AND entity_type = 'question' AND entity_id = ? LIMIT 1")
+        .bind(user.id, row.id)
+        .first()
+    )
+  : false;
+
+// Compute prev/next within current paper or chapter context
+let prevUrl: string | null = null;
+let nextUrl: string | null = null;
+let positionInList = 0;
+
+if (paperParam || row.paper_id) {
+  const pid = paperParam || row.paper_id!;
+  const siblings = await db
+    .prepare("SELECT id FROM questions WHERE paper_id = ? ORDER BY source_number")
+    .bind(pid)
+    .all<{ id: string }>();
+  const ids = (siblings.results || []).map((x) => x.id);
+  const idx = ids.indexOf(row.id);
+  positionInList = idx >= 0 ? idx : 0;
+  if (idx > 0) prevUrl = `/exams/questions/${ids[idx - 1]}/?paper=${pid}`;
+  if (idx >= 0 && idx < ids.length - 1) nextUrl = `/exams/questions/${ids[idx + 1]}/?paper=${pid}`;
+} else if (chapterParam || row.chapter_code) {
+  const ch = chapterParam || row.chapter_code!;
+  const siblings = await db
+    .prepare("SELECT id FROM questions WHERE chapter_code = ? AND bank_type = ? ORDER BY source_number")
+    .bind(ch, row.bank_type)
+    .all<{ id: string }>();
+  const ids = (siblings.results || []).map((x) => x.id);
+  const idx = ids.indexOf(row.id);
+  positionInList = idx >= 0 ? idx : 0;
+  if (idx > 0) prevUrl = `/exams/questions/${ids[idx - 1]}/?chapter=${ch}`;
+  if (idx >= 0 && idx < ids.length - 1) nextUrl = `/exams/questions/${ids[idx + 1]}/?chapter=${ch}`;
+}
+
+const isGuestLocked = !user && positionInList >= 3;
+
+const question: QuestionData = {
+  id: row.id,
+  bankType: row.bank_type,
+  chapterCode: row.chapter_code || "",
+  sectionCode: row.section_code || "",
+  textbookPrintPage: row.textbook_print_page,
+  sourceLabel: row.source_label,
+  questionType: row.question_type,
+  stem: row.stem,
+  parts: JSON.parse(row.parts_json || "[]") as QuestionPart[],
+  answer: row.answer,
+  explanation: row.explanation,
+  reviewStatus: row.review_status,
+  isScorable: Boolean(row.is_scorable),
+  stemTable: row.stem_table_json ? JSON.parse(row.stem_table_json) : null,
+  sources: JSON.parse(row.sources_json || "[]"),
+};
+
+const backHref = paperParam
+  ? `/exams/?paper=${paperParam}`
+  : chapterParam
+  ? `/learn/?chapter=${chapterParam}`
+  : row.bank_type === "original"
+  ? "/exams/original/"
+  : row.bank_type === "textbook"
+  ? "/exams/textbook/"
+  : "/exams/";
+---
+
+<BaseLayout title={`${row.source_label} · 在线练习`} activeNav="exams">
+  <section class="wrap" style="padding:24px 18px 56px;max-width:860px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:10px;flex-wrap:wrap;">
+      <a href={backHref} class="btn btn-ghost btn-sm">← 返回列表</a>
+    </div>
+
+    {isGuestLocked ? (
+      <GuestUnlockGate
+        nextUrl={`${Astro.url.pathname}${Astro.url.search}`}
+        title="登录后解锁全部题库与解析"
+        desc="未登录访客每组可免费试做前 3 题，微信免费登录后即可解锁全部真题、原创练习与错题复习功能。"
+        backHref={backHref}
+        backLabel="← 返回题目列表"
+      />
+    ) : (
+      <QuestionRunner
+        client:load
+        question={question}
+        isLoggedIn={Boolean(user)}
+        initialBookmarked={isBookmarked}
+        prevUrl={prevUrl}
+        nextUrl={nextUrl}
+      />
+    )}
+  </section>
+</BaseLayout>

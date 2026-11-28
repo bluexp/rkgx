@@ -1,0 +1,106 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import { formatVersionLabel, getCachedChapters, getCachedSiteMeta } from "@/lib/cache";
+
+const db = Astro.locals.runtime.env.DB_CONTENT;
+const user = Astro.locals.user;
+const isGuest = !user;
+const activeChapter = Astro.url.searchParams.get("chapter") || "";
+
+const [chapters, meta, articlesRes] = await Promise.all([
+  getCachedChapters(db),
+  getCachedSiteMeta(db),
+  (activeChapter
+    ? db.prepare(
+        `SELECT slug, number, title, subject, summary, chapter_code, chapter_path, reading_time, version, published_url,
+                CASE WHEN length(trim(body_html)) > 0 THEN 1 ELSE 0 END AS has_body
+         FROM articles WHERE series = 'study' AND chapter_code = ? ORDER BY number`
+      ).bind(activeChapter)
+    : db.prepare(
+        `SELECT slug, number, title, subject, summary, chapter_code, chapter_path, reading_time, version, published_url,
+                CASE WHEN length(trim(body_html)) > 0 THEN 1 ELSE 0 END AS has_body
+         FROM articles WHERE series = 'study' ORDER BY number`
+      )
+  ).all<{
+    slug: string;
+    number: number;
+    title: string;
+    subject: string;
+    summary: string;
+    chapter_code: string;
+    chapter_path: string;
+    reading_time: string;
+    version: string;
+    published_url: string;
+    has_body: number;
+  }>(),
+]);
+
+const versionLabel = formatVersionLabel(meta, Astro.locals.runtime?.env?.CONTENT_VERSION || "");
+const articles = articlesRes.results || [];
+---
+
+<BaseLayout title="学习笔记" activeNav="study" versionLabel={versionLabel}>
+  <section class="wrap section-block">
+    <div class="section-head">
+      <div>
+        <h1 class="serif" style="margin:0;font-size:28px;">学习笔记</h1>
+        <p class="section-sub">共 {articles.length} 篇 · 按教材 24 章顺序提炼重点，零基础建议从第 1 篇读起</p>
+      </div>
+      <a href="/notes/" class="btn btn-secondary btn-sm">看教材改写版 →</a>
+    </div>
+
+    <div class="filter-bar" aria-label="按章节筛选">
+      <a href="/study/" class:list={["pill-link", { active: !activeChapter }]}>全部 24 章</a>
+      {chapters.map((ch) => (
+        <a href={`/study/?chapter=${ch.code}`} class:list={["pill-link", { active: activeChapter === ch.code }]}>
+          第{ch.code}章
+        </a>
+      ))}
+    </div>
+
+    {isGuest && (
+      <div class="guest-preview-bar">
+        <span>未登录仅可免费试看前 5 篇学习笔记，其余篇目已置灰，微信免费登录后即可全部解锁。</span>
+        <a href="/login/?next=/study/" class="btn btn-primary btn-sm">免费登录解锁 →</a>
+      </div>
+    )}
+
+    <div class="grid-3">
+      {articles.map((a) => {
+        const hasBody = Boolean(a.has_body);
+        const locked = isGuest && a.number > 5;
+        const targetHref = hasBody ? `/study/${a.slug}/` : a.published_url || `/study/${a.slug}/`;
+        const href = locked ? `/login/?next=${encodeURIComponent(`/study/${a.slug}/`)}` : targetHref;
+        const external = !locked && !hasBody && Boolean(a.published_url);
+        return (
+          <a
+            href={href}
+            target={external ? "_blank" : undefined}
+            rel={external ? "noopener noreferrer" : undefined}
+            class:list={["card card-link", { "card-locked": locked }]}
+          >
+            <div class="card-kicker">
+              <span class="mono tabular">第 {a.number} 篇</span>
+              {locked ? (
+                <span class="badge badge-muted">🔒 登录后查看</span>
+              ) : external ? (
+                <span class="badge badge-ok">公众号文章</span>
+              ) : (
+                <span class="badge badge-muted">第 {a.chapter_code} 章</span>
+              )}
+            </div>
+            <h2 class="card-title">{a.chapter_path.split(" → ").pop() || a.subject}</h2>
+            <p class="card-desc">{a.summary}</p>
+            <div class="card-foot">
+              <span>{a.reading_time ? `约 ${a.reading_time}` : "微信阅读"}</span>
+              <span style={`color:${locked ? "var(--ink-muted)" : "var(--brand)"};font-weight:600;`}>
+                {locked ? "登录解锁 →" : external ? "前往微信 ↗" : "阅读 →"}
+              </span>
+            </div>
+          </a>
+        );
+      })}
+    </div>
+  </section>
+</BaseLayout>

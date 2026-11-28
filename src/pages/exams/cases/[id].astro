@@ -1,0 +1,154 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import BookmarkButton from "@/components/BookmarkButton";
+import CaseWorkspace from "@/components/CaseWorkspace";
+import GuestUnlockGate from "@/components/GuestUnlockGate.astro";
+
+const db = Astro.locals.runtime.env.DB_CONTENT;
+const dbUser = Astro.locals.runtime.env.DB_USER;
+const user = Astro.locals.user;
+const id = Astro.params.id || "";
+
+const item = await db
+  .prepare("SELECT * FROM cases WHERE id = ? LIMIT 1")
+  .bind(id)
+  .first<{
+    id: string;
+    year: number;
+    term: string;
+    batch: number;
+    label: string;
+    topic: string;
+    parts_count: number;
+    stem: string;
+    answer: string;
+    review_json: string | null;
+    editions_json: string;
+  }>();
+
+if (!item) return new Response(null, { status: 404 });
+
+const isBookmarked = user
+  ? Boolean(
+      await dbUser
+        .prepare("SELECT 1 FROM bookmarks WHERE user_id = ? AND entity_type = 'case' AND entity_id = ? LIMIT 1")
+        .bind(user.id, item.id)
+        .first()
+    )
+  : false;
+
+let isGuestLocked = false;
+if (!user) {
+  const freeRes = await db
+    .prepare("SELECT id FROM cases ORDER BY year DESC, term, batch, number LIMIT 3")
+    .all<{ id: string }>();
+  const freeIds = new Set((freeRes.results || []).map((r) => r.id));
+  isGuestLocked = !freeIds.has(item.id);
+}
+
+const review = item.review_json
+  ? (JSON.parse(item.review_json) as {
+      checks?: { part: number; text: string }[];
+      tables?: { title: string; headers: string[]; rows: string[][] }[];
+    })
+  : null;
+---
+
+<BaseLayout title={`${item.topic} · 下午案例分析`} activeNav="exams">
+  <section class="wrap" style="padding:24px 18px 60px;max-width:920px;">
+    <div style="margin-bottom:14px;">
+      <a href="/exams/cases/" class="btn btn-ghost btn-sm">← 返回案例列表</a>
+    </div>
+
+    <article class="article-paper">
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:10px;">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <span class="badge badge-amber">
+            {item.year} 年{item.term}半年{item.batch ? `第 ${item.batch} 批` : ""}
+          </span>
+          <span class="badge badge-brand">{item.parts_count} 个小问</span>
+          {review && <span class="badge badge-ok">附计算过程</span>}
+        </div>
+        <BookmarkButton
+          client:load
+          entityType="case"
+          entityId={item.id}
+          isLoggedIn={Boolean(user)}
+          initialBookmarked={isBookmarked}
+        />
+      </div>
+
+      <h1 class="article-h1">{item.topic}</h1>
+      <p style="margin:0 0 18px;font-size:14px;color:var(--ink-muted);">{item.label}</p>
+
+      {isGuestLocked ? (
+        <GuestUnlockGate
+          nextUrl={`/exams/cases/${item.id}/`}
+          title="登录后查看完整案例与参考答案"
+          desc="未登录访客可免费试看前 3 道下午案例题，微信免费登录后即可解锁全部 33 道历年案例分析与草稿同步。"
+          backHref="/exams/cases/"
+          backLabel="← 返回案例列表"
+        />
+      ) : (
+        <>
+          <details open style="background:var(--bg-subtle);border-radius:14px;padding:18px 20px;border:1px solid var(--border-hairline);">
+            <summary style="cursor:pointer;font-weight:700;font-size:15px;color:var(--brand);margin-bottom:10px;">
+              案例背景与问题（点击可收起）
+            </summary>
+            <div style="white-space:pre-line;font-size:15px;line-height:1.85;color:var(--ink-primary);">
+              {item.stem}
+            </div>
+          </details>
+
+          {review?.tables && review.tables.length > 0 && (
+            <div style="margin-top:20px;">
+              {review.tables.map((t) => (
+                <div class="table-scroll">
+                  <table class="data-table">
+                    <caption style="text-align:left;padding:10px 14px;font-weight:600;color:var(--ink-secondary);">
+                      {t.title}
+                    </caption>
+                    <thead>
+                      <tr>
+                        {t.headers.map((h) => <th>{h}</th>)}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {t.rows.map((r) => (
+                        <tr>
+                          {r.map((cell) => <td>{cell}</td>)}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {review?.checks && review.checks.length > 0 && (
+            <section class="card" style="margin-top:20px;background:var(--ok-soft);border-color:rgba(13,122,95,0.22);">
+              <h2 style="margin:0 0 10px;font-size:16px;color:var(--ok);">计算过程与答题说明</h2>
+              <ul style="margin:0;padding-left:20px;font-size:14px;line-height:1.8;">
+                {review.checks.map((ck) => (
+                  <li>
+                    <strong>问题 {ck.part}：</strong>
+                    {ck.text}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <CaseWorkspace
+            client:load
+            caseId={item.id}
+            partsCount={item.parts_count}
+            answer={item.answer}
+            isLoggedIn={Boolean(Astro.locals.user)}
+          />
+        </>
+      )}
+    </article>
+  </section>
+</BaseLayout>

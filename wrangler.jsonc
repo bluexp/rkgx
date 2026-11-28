@@ -1,0 +1,60 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rkgx-cc",
+  "main": "./worker.ts",
+  "compatibility_date": "2026-11-26",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page"
+  },
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "placement": {
+    "mode": "smart"
+  },
+  // Custom domain route on Cloudflare (activated zone: rkgx.cc)
+  "routes": [
+    {
+      "pattern": "rkgx.cc",
+      "custom_domain": true
+    },
+    {
+      "pattern": "www.rkgx.cc",
+      "custom_domain": true
+    }
+  ],
+  "vars": {
+    "SITE_ORIGIN": "https://rkgx.cc",
+    "SITE_NAME": "软考高项 · rkgx.cc",
+    "CONTENT_VERSION": "2026.11.27 · 笔记1.0.3 / 改写1.0.3 / 题库1.0.1",
+    // Set to "false" in production; "true" enables one-click local dev WeChat mock login
+    "DEV_MOCK_WECHAT": "false",
+    "WECHAT_OFFICIAL_ACCOUNT_NAME": "信息系统项目管理师"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB_CONTENT",
+      "database_name": "rkgx-content",
+      "database_id": "bfba8ce6-8b42-4b7e-9180-15bc5516d072",
+      "migrations_dir": "migrations/content"
+    },
+    {
+      "binding": "DB_USER",
+      "database_name": "rkgx-user",
+      "database_id": "e18f39e1-aa23-44b6-b8c0-7b42a7b8afbe",
+      "migrations_dir": "migrations/user"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MEDIA_PUBLIC",
+      "bucket_name": "rkgx-public-media"
+    }
+  ]
+}

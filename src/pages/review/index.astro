@@ -1,0 +1,101 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+
+const user = Astro.locals.user;
+const dbUser = Astro.locals.runtime.env.DB_USER;
+const dbContent = Astro.locals.runtime.env.DB_CONTENT;
+
+let items: {
+  question_id: string;
+  chapter_code: string;
+  section_code: string;
+  stage: number;
+  reason: string;
+  due_at: string;
+  wrong_count: number;
+  stem?: string;
+  source_label?: string;
+}[] = [];
+
+if (user) {
+  const queueRes = await dbUser
+    .prepare(
+      `SELECT question_id, chapter_code, section_code, stage, reason, due_at, wrong_count
+       FROM review_queue WHERE user_id = ? AND stage < 3
+       ORDER BY due_at ASC LIMIT 60`
+    )
+    .bind(user.id)
+    .all<typeof items[number]>();
+  items = queueRes.results || [];
+
+  if (items.length > 0) {
+    const placeholders = items.map(() => "?").join(",");
+    const qRes = await dbContent
+      .prepare(`SELECT id, stem, source_label FROM questions WHERE id IN (${placeholders})`)
+      .bind(...items.map((i) => i.question_id))
+      .all<{ id: string; stem: string; source_label: string }>();
+    const map = Object.fromEntries((qRes.results || []).map((q) => [q.id, q]));
+    items = items.map((i) => ({ ...i, stem: map[i.question_id]?.stem, source_label: map[i.question_id]?.source_label }));
+  }
+}
+
+const nowIso = new Date().toISOString();
+const REASON_LABEL: Record<string, string> = {
+  wrong: "做错",
+  guessed: "蒙对",
+  viewed: "看过解析",
+  bookmark: "收藏",
+};
+---
+
+<BaseLayout title="错题复习" activeNav="review">
+  <section class="wrap section-block">
+    <div class="section-head">
+      <div>
+        <h1 class="serif" style="margin:0;font-size:28px;">错题复习</h1>
+        <p class="section-sub">做错、蒙对或先看解析的题，会安排在第二天和第 7 天各复习一次</p>
+      </div>
+    </div>
+
+    {!user ? (
+      <div class="card" style="text-align:center;padding:40px 24px;max-width:560px;margin:20px auto;">
+        <h2 class="serif" style="margin:0 0 10px;">微信登录后自动保存错题</h2>
+        <p style="margin:0 0 20px;color:var(--ink-secondary);font-size:14.5px;line-height:1.7;">
+          做错或拿不准的题会自动收进这里，在手机和电脑上都能接着复习。
+        </p>
+        <a href="/login/?next=/review/" class="btn btn-wechat">微信登录</a>
+      </div>
+    ) : items.length === 0 ? (
+      <div class="card" style="text-align:center;padding:40px 24px;">
+        <h2 class="serif" style="margin:0 0 8px;">今天没有待复习的题</h2>
+        <p style="margin:0 0 18px;color:var(--ink-secondary);">去读一篇笔记，或者做几道章节练习吧。</p>
+        <a href="/learn/" class="btn btn-primary">去按章练习 →</a>
+      </div>
+    ) : (
+      <div style="display:grid;gap:12px;">
+        {items.map((item) => {
+          const isDue = nowIso >= item.due_at;
+          return (
+            <a href={`/exams/questions/${item.question_id}/`} class="card card-link" style="padding:16px 20px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+                <div style="display:flex;gap:8px;align-items:center;">
+                  <span class:list={["badge", isDue ? "badge-err" : "badge-amber"]}>
+                    {isDue ? "今日待复习" : item.stage === 1 ? "明日复习" : "第 7 天复习"}
+                  </span>
+                  <span class="badge badge-muted">{REASON_LABEL[item.reason] || item.reason}</span>
+                  {item.section_code && <span class="badge badge-muted mono">{item.section_code}</span>}
+                </div>
+                <span class="mono" style="font-size:12px;color:var(--ink-muted);">
+                  错 {item.wrong_count} 次 · {item.due_at.slice(0, 10)}
+                </span>
+              </div>
+              <div style="font-size:15px;color:var(--ink-primary);">
+                {item.stem ? (item.stem.length > 130 ? item.stem.slice(0, 130) + "…" : item.stem) : item.question_id}
+              </div>
+            </a>
+          );
+        })}
+      </div>
+    )}
+  </section>
+</BaseLayout>
