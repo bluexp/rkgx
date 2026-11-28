@@ -6,6 +6,7 @@ import {
   buildClearSessionCookie,
   buildSessionCookie,
   createSessionForUserId,
+  extractSessionToken,
   getSessionUser,
   hashPassword,
   isWeChatBrowser,
@@ -17,6 +18,7 @@ import {
   upsertWeChatUserAndCreateSession,
   verifyPassword,
 } from "@/lib/auth";
+import { mpApp } from "./mp";
 import {
   POINT_RULES,
   awardPoints,
@@ -40,9 +42,12 @@ type Bindings = {
   WECHAT_OPEN_APP_ID?: string;
   WECHAT_OPEN_APP_SECRET?: string;
   WECHAT_CALLBACK_TOKEN?: string;
+  WECHAT_MINIAPP_APP_ID?: string;
+  WECHAT_MINIAPP_APP_SECRET?: string;
 };
 
 const app = new Hono<{ Bindings: Bindings }>().basePath("/api");
+app.route("/v1/mp", mpApp);
 
 // Health & content stats (reads synced versions live from site_meta)
 app.get("/v1/health", async (c) => {
@@ -79,7 +84,7 @@ app.get("/v1/health", async (c) => {
 // ============================================================
 
 app.get("/v1/auth/me", async (c) => {
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   const inWeChat = isWeChatBrowser(c.req.header("user-agent") || null);
   return c.json({
     authenticated: Boolean(user),
@@ -392,9 +397,72 @@ app.post("/v1/auth/wechat/dev-login", async (c) => {
   });
 });
 
+// WeChat Mini Program One-Tap Login (wx.login code -> jscode2session)
+app.post("/v1/auth/wechat/miniapp-login", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { code?: string };
+  const code = (body.code || "").trim();
+  if (!code || code.length < 4) {
+    return c.json({ error: "invalid_code", message: "缺少微信登录临时凭证 code" }, 400);
+  }
+
+  const appId = c.env.WECHAT_MINIAPP_APP_ID?.trim();
+  const appSecret = c.env.WECHAT_MINIAPP_APP_SECRET?.trim();
+
+  if (!appId || !appSecret) {
+    if (c.env.DEV_MOCK_WECHAT === "true") {
+      const { user, sessionToken } = await upsertWeChatUserAndCreateSession(c.env.DB_USER, {
+        provider: "miniapp",
+        openid: `dev_mp_${code.slice(0, 16)}`,
+        userAgent: c.req.header("user-agent") || "WeChatMiniProgram",
+      });
+      return c.json({ ok: true, token: sessionToken, user });
+    }
+    return c.json(
+      {
+        error: "miniapp_not_configured",
+        message: "后端尚未配置微信小程序 AppID/AppSecret，暂请使用「账号密码登录」或联系管理员配置。",
+      },
+      503
+    );
+  }
+
+  const wxUrl =
+    `https://api.weixin.qq.com/sns/jscode2session` +
+    `?appid=${encodeURIComponent(appId)}` +
+    `&secret=${encodeURIComponent(appSecret)}` +
+    `&js_code=${encodeURIComponent(code)}` +
+    `&grant_type=authorization_code`;
+
+  const wxRes = await fetch(wxUrl);
+  const wxJson = (await wxRes.json().catch(() => ({}))) as {
+    openid?: string;
+    unionid?: string;
+    errcode?: number;
+    errmsg?: string;
+  };
+
+  if (!wxJson.openid) {
+    return c.json(
+      {
+        error: "wechat_jscode_failed",
+        message: wxJson.errmsg || "微信登录校验失败，请重试",
+      },
+      401
+    );
+  }
+
+  const { user, sessionToken } = await upsertWeChatUserAndCreateSession(c.env.DB_USER, {
+    provider: "miniapp",
+    openid: wxJson.openid,
+    unionid: wxJson.unionid || null,
+    userAgent: c.req.header("user-agent") || "WeChatMiniProgram",
+  });
+
+  return c.json({ ok: true, token: sessionToken, user });
+});
+
 app.post("/v1/auth/logout", async (c) => {
-  const cookies = parseCookieHeader(c.req.header("cookie") || null);
-  const token = cookies[SESSION_COOKIE];
+  const token = extractSessionToken(c.req.header("cookie") || null, c.req.header("authorization") || null);
   if (token) {
     const hash = await sha256Hex(token);
     await c.env.DB_USER.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(hash).run();
@@ -416,7 +484,7 @@ const ProfileSchema = z.object({
 });
 
 app.post("/v1/me/profile", async (c) => {
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   if (!user) return c.json({ error: "auth_required" }, 401);
   const parsed = ProfileSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) {
@@ -533,7 +601,7 @@ app.post("/v1/attempts", async (c) => {
   const normalizedCorrect = question.answer.trim().toUpperCase();
   const isCorrect = question.is_scorable ? normalizedSelected === normalizedCorrect : true;
 
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   let persisted = false;
   let nextReviewDue: string | null = null;
   let pointsAwarded = 0;
@@ -676,7 +744,7 @@ app.post("/v1/attempts", async (c) => {
 
 // Toggle "猜对" flag on latest attempt
 app.post("/v1/attempts/mark-guessed", async (c) => {
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   if (!user) return c.json({ error: "auth_required" }, 401);
   const body = (await c.req.json().catch(() => ({}))) as {
     questionId?: string;
@@ -700,7 +768,7 @@ app.post("/v1/attempts/mark-guessed", async (c) => {
 
 // Case study draft auto-save & retrieval
 app.get("/v1/drafts/:targetType/:targetId", async (c) => {
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   if (!user) return c.json({ drafts: [] });
   const targetType = c.req.param("targetType");
   const targetId = c.req.param("targetId");
@@ -723,7 +791,7 @@ const DraftSchema = z.object({
 });
 
 app.post("/v1/drafts", async (c) => {
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   if (!user) return c.json({ error: "auth_required", message: "请先微信登录以云端保存草稿" }, 401);
   const parsed = DraftSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "invalid_payload" }, 400);
@@ -832,7 +900,7 @@ app.post("/v1/articles/:id/view", async (c) => {
     .first<{ id: string; series: string; title: string; subject: string }>();
   if (!art) return c.json({ error: "not_found" }, 404);
 
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   const ip = c.req.header("cf-connecting-ip") || c.req.header("x-forwarded-for") || "anon";
   const ua = (c.req.header("user-agent") || "").slice(0, 120);
   const visitorKey = user
@@ -899,7 +967,7 @@ app.post("/v1/errata", async (c) => {
   if (!body.entityType || !body.entityId || description.length < 5 || description.length > 1000) {
     return c.json({ error: "请填写 5–1000 字的勘误说明。" }, 400);
   }
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   const id = `err_${randomHex(8)}`;
   await c.env.DB_USER.prepare(
     `INSERT INTO errata_reports (id, user_id, entity_type, entity_id, description, status, created_at)
@@ -928,14 +996,14 @@ app.post("/v1/errata", async (c) => {
 // ============================================================
 
 app.post("/v1/points/checkin", async (c) => {
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   if (!user) return c.json({ error: "auth_required" }, 401);
   const res = await performDailyCheckin(c.env.DB_USER, user.id);
   return c.json({ ok: true, ...res });
 });
 
 app.post("/v1/points/read-complete", async (c) => {
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   if (!user) return c.json({ error: "auth_required" }, 401);
   const body = (await c.req.json().catch(() => ({}))) as { articleId?: string };
   const articleId = (body.articleId || "").trim();
@@ -958,7 +1026,7 @@ app.post("/v1/points/read-complete", async (c) => {
 });
 
 app.get("/v1/rewards", async (c) => {
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   const rewardsRes = await c.env.DB_USER.prepare(
     `SELECT id, title, subtitle, description, category, points_cost, stock, redeemed_count, requires_shipping, delivery_hint
      FROM reward_items WHERE is_active = 1 ORDER BY sort_order, points_cost`
@@ -1005,7 +1073,7 @@ const RedeemSchema = z.object({
 });
 
 app.post("/v1/rewards/redeem", async (c) => {
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   if (!user) return c.json({ error: "请先微信登录后再兑换礼品" }, 401);
   const parsed = RedeemSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) {
@@ -1076,7 +1144,7 @@ app.post("/v1/admin/login", async (c) => {
 });
 
 async function requireAdmin(c: { env: Bindings; req: { header: (k: string) => string | undefined } }) {
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   if (!user || user.role !== "admin") return null;
   return user;
 }
@@ -1770,7 +1838,7 @@ app.delete("/v1/admin/articles/:id", async (c) => {
 // ============================================================
 
 app.get("/v1/inbox", async (c) => {
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   if (!user) {
     return c.json({ authenticated: false, unreadMessages: 0, unreadTickets: 0, messages: [], tickets: [] });
   }
@@ -1835,7 +1903,7 @@ app.get("/v1/inbox", async (c) => {
 });
 
 app.post("/v1/inbox/messages/:id/read", async (c) => {
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   if (!user) return c.json({ error: "unauthorized" }, 401);
   const id = c.req.param("id");
   const nowIso = new Date().toISOString();
@@ -1848,7 +1916,7 @@ app.post("/v1/inbox/messages/:id/read", async (c) => {
 });
 
 app.post("/v1/inbox/messages/read-all", async (c) => {
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   if (!user) return c.json({ error: "unauthorized" }, 401);
   const nowIso = new Date().toISOString();
   await c.env.DB_USER.prepare(
@@ -1869,7 +1937,7 @@ const CreateTicketSchema = z.object({
 });
 
 app.post("/v1/tickets", async (c) => {
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   if (!user) return c.json({ error: "请先登录后提交工单" }, 401);
 
   const parsed = CreateTicketSchema.safeParse(await c.req.json().catch(() => null));
@@ -1907,7 +1975,7 @@ app.post("/v1/tickets", async (c) => {
 });
 
 app.get("/v1/tickets/:id", async (c) => {
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   if (!user) return c.json({ error: "unauthorized" }, 401);
   const id = c.req.param("id");
   const viewer = c.req.query("viewer") || "learner";
@@ -1961,7 +2029,7 @@ app.get("/v1/tickets/:id", async (c) => {
 });
 
 app.post("/v1/tickets/:id/reply", async (c) => {
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   if (!user) return c.json({ error: "unauthorized" }, 401);
   const id = c.req.param("id");
   const payload = (await c.req.json().catch(() => ({}))) as {
@@ -2009,7 +2077,7 @@ app.post("/v1/tickets/:id/reply", async (c) => {
 });
 
 app.post("/v1/tickets/:id/close", async (c) => {
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   if (!user) return c.json({ error: "unauthorized" }, 401);
   const id = c.req.param("id");
   const ticket = await c.env.DB_USER.prepare("SELECT id, user_id FROM support_tickets WHERE id = ? LIMIT 1")
@@ -2141,7 +2209,7 @@ app.get("/v1/admin/tickets", async (c) => {
 // ============================================================
 
 app.get("/v1/bookmarks", async (c) => {
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   if (!user) return c.json({ authenticated: false, items: [] });
 
   const bmRes = await c.env.DB_USER.prepare(
@@ -2255,7 +2323,7 @@ const ToggleBookmarkSchema = z.object({
 });
 
 app.post("/v1/bookmarks/toggle", async (c) => {
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   if (!user) return c.json({ error: "请先登录后收藏" }, 401);
 
   const parsed = ToggleBookmarkSchema.safeParse(await c.req.json().catch(() => null));
@@ -2320,13 +2388,29 @@ app.post("/v1/auth/password/login", async (c) => {
   const { loginId, password } = parsed.data;
 
   const row = await c.env.DB_USER.prepare(
-    `SELECT uc.user_id, uc.password_hash, u.nickname, u.role
+    `SELECT uc.user_id, uc.password_hash, u.nickname, u.avatar_url, u.role, u.target_exam, u.daily_goal,
+            u.points_balance, u.points_lifetime, u.gx_coins_balance, u.gx_coins_lifetime,
+            u.checkin_streak, u.last_checkin_date
      FROM user_credentials uc
      JOIN users u ON u.id = uc.user_id
      WHERE uc.login_id = ? LIMIT 1`
   )
     .bind(loginId)
-    .first<{ user_id: string; password_hash: string; nickname: string; role: string }>();
+    .first<{
+      user_id: string;
+      password_hash: string;
+      nickname: string;
+      avatar_url: string;
+      role: string;
+      target_exam: string;
+      daily_goal: number;
+      points_balance: number;
+      points_lifetime: number;
+      gx_coins_balance: number;
+      gx_coins_lifetime: number;
+      checkin_streak: number;
+      last_checkin_date: string;
+    }>();
 
   if (!row || !(await verifyPassword(password, row.password_hash))) {
     return c.json({ error: "账号或密码错误" }, 401);
@@ -2339,7 +2423,24 @@ app.post("/v1/auth/password/login", async (c) => {
   );
   const secure = new URL(c.req.url).protocol === "https:";
   return new Response(
-    JSON.stringify({ ok: true, user: { id: row.user_id, nickname: row.nickname, role: row.role } }),
+    JSON.stringify({
+      ok: true,
+      token: sessionToken,
+      user: {
+        id: row.user_id,
+        nickname: row.nickname,
+        avatarUrl: row.avatar_url || "",
+        role: row.role,
+        targetExam: row.target_exam,
+        dailyGoal: row.daily_goal,
+        pointsBalance: row.points_balance ?? 0,
+        pointsLifetime: row.points_lifetime ?? 0,
+        gxCoinsBalance: row.gx_coins_balance ?? 0,
+        gxCoinsLifetime: row.gx_coins_lifetime ?? 0,
+        checkinStreak: row.checkin_streak ?? 0,
+        lastCheckinDate: row.last_checkin_date ?? "",
+      },
+    }),
     {
       status: 200,
       headers: {
@@ -2351,7 +2452,7 @@ app.post("/v1/auth/password/login", async (c) => {
 });
 
 app.get("/v1/me/credentials", async (c) => {
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   if (!user) return c.json({ error: "auth_required" }, 401);
   const row = await c.env.DB_USER.prepare("SELECT login_id FROM user_credentials WHERE user_id = ? LIMIT 1")
     .bind(user.id)
@@ -2360,7 +2461,7 @@ app.get("/v1/me/credentials", async (c) => {
 });
 
 app.post("/v1/me/credentials", async (c) => {
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null);
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   if (!user) return c.json({ error: "auth_required" }, 401);
 
   // Only WeChat-verified learners (or admins) may bind a custom username/password

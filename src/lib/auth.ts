@@ -184,13 +184,27 @@ export function safeNextUrl(raw: string | null | undefined): string {
   return raw;
 }
 
+export function extractSessionToken(
+  cookieHeader: string | null,
+  authHeader?: string | null
+): string | null {
+  if (authHeader) {
+    const m = authHeader.match(/^Bearer\s+([A-Za-z0-9._-]{32,128})$/i);
+    if (m?.[1]) return m[1];
+  }
+  const cookies = parseCookieHeader(cookieHeader);
+  const cookieToken = cookies[SESSION_COOKIE];
+  if (cookieToken && cookieToken.length >= 32) return cookieToken;
+  return null;
+}
+
 export async function getSessionUserWithRenewal(
   dbUser: D1Database,
   cookieHeader: string | null,
-  secure: boolean
+  secure: boolean,
+  authHeader?: string | null
 ): Promise<{ user: SessionUser | null; renewedSetCookie: string | null }> {
-  const cookies = parseCookieHeader(cookieHeader);
-  const rawToken = cookies[SESSION_COOKIE];
+  const rawToken = extractSessionToken(cookieHeader, authHeader);
   if (!rawToken || rawToken.length < 32) return { user: null, renewedSetCookie: null };
 
   const tokenHash = await sha256Hex(rawToken);
@@ -256,8 +270,12 @@ export async function getSessionUserWithRenewal(
   };
 }
 
-export async function getSessionUser(dbUser: D1Database, cookieHeader: string | null): Promise<SessionUser | null> {
-  const { user } = await getSessionUserWithRenewal(dbUser, cookieHeader, true);
+export async function getSessionUser(
+  dbUser: D1Database,
+  cookieHeader: string | null,
+  authHeader?: string | null
+): Promise<SessionUser | null> {
+  const { user } = await getSessionUserWithRenewal(dbUser, cookieHeader, true, authHeader);
   return user;
 }
 
@@ -288,7 +306,7 @@ export async function generateMomoNickname(dbUser: D1Database): Promise<string> 
 export async function upsertWeChatUserAndCreateSession(
   dbUser: D1Database,
   params: {
-    provider: "mp_oauth" | "open_qr" | "mp_code" | "dev_mock";
+    provider: "mp_oauth" | "open_qr" | "mp_code" | "miniapp" | "dev_mock";
     openid: string;
     unionid?: string | null;
     nickname?: string | null;
