@@ -1028,26 +1028,34 @@ app.post("/v1/points/read-complete", async (c) => {
 app.get("/v1/rewards", async (c) => {
   const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   const rewardsRes = await c.env.DB_USER.prepare(
-    `SELECT id, title, subtitle, description, category, points_cost, stock, redeemed_count, requires_shipping, delivery_hint
-     FROM reward_items WHERE is_active = 1 ORDER BY sort_order, points_cost`
+    `SELECT id, title, subtitle, description, category, points_cost, gx_coins_cost, pay_mode, stock, redeemed_count, requires_shipping, delivery_hint
+     FROM reward_items WHERE is_active = 1 ORDER BY sort_order, gx_coins_cost, points_cost`
   ).all();
 
   let ledger: unknown[] = [];
+  let gxLedger: unknown[] = [];
   let redemptions: unknown[] = [];
   if (user) {
-    const [lRes, rRes] = await Promise.all([
+    const [lRes, gRes, rRes] = await Promise.all([
       c.env.DB_USER.prepare(
         "SELECT id, event_type, delta, balance_after, title, created_at FROM point_ledger WHERE user_id = ? ORDER BY created_at DESC LIMIT 40"
       )
         .bind(user.id)
         .all(),
       c.env.DB_USER.prepare(
-        "SELECT id, voucher_code, reward_title, points_spent, status, contact_wechat, created_at FROM redemptions WHERE user_id = ? ORDER BY created_at DESC LIMIT 30"
+        "SELECT id, event_type, delta, balance_after, title, biz_date, created_at FROM gx_coin_ledger WHERE user_id = ? ORDER BY created_at DESC LIMIT 40"
+      )
+        .bind(user.id)
+        .all()
+        .catch(() => ({ results: [] })),
+      c.env.DB_USER.prepare(
+        "SELECT id, voucher_code, reward_title, points_spent, gx_coins_spent, status, contact_wechat, created_at FROM redemptions WHERE user_id = ? ORDER BY created_at DESC LIMIT 30"
       )
         .bind(user.id)
         .all(),
     ]);
     ledger = lRes.results || [];
+    gxLedger = gRes.results || [];
     redemptions = rRes.results || [];
   }
 
@@ -1055,10 +1063,13 @@ app.get("/v1/rewards", async (c) => {
     authenticated: Boolean(user),
     balance: user?.pointsBalance ?? 0,
     lifetime: user?.pointsLifetime ?? 0,
+    gxBalance: user?.gxCoinsBalance ?? 0,
+    gxLifetime: user?.gxCoinsLifetime ?? 0,
     streak: user?.checkinStreak ?? 0,
     checkedInToday: user ? user.lastCheckinDate === beijingDate() : false,
     rewards: rewardsRes.results || [],
     ledger,
+    gxLedger,
     redemptions,
   });
 });
