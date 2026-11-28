@@ -201,7 +201,7 @@ const ACTIVITY_META: Record<string, { label: string; cls: string }> = {
   view: { label: "浏览文档", cls: "badge-muted" },
   checkin: { label: "每日打卡", cls: "badge-brand" },
   read: { label: "完读文章", cls: "badge-brand" },
-  attempt: { label: "刷题作答", cls: "badge-amber" },
+  attempt: { label: "答题作答", cls: "badge-amber" },
   review_pass: { label: "错题复测", cls: "badge-ok" },
   case_draft: { label: "案例草稿", cls: "badge-amber" },
   daily_goal: { label: "日目标达成", cls: "badge-ok" },
@@ -1420,7 +1420,7 @@ export default function AdminConsole() {
                   ["register", "新注册"],
                   ["view", "浏览文档"],
                   ["read", "完读文章"],
-                  ["attempt", "刷题作答"],
+                  ["attempt", "答题作答"],
                   ["checkin", "每日打卡"],
                   ["ticket", "工单"],
                 ] as const
@@ -2571,7 +2571,7 @@ export default function AdminConsole() {
                       class={`pill-link ${activityModalTab === "attempts" ? "active" : ""}`}
                       onClick={() => setActivityModalTab("attempts")}
                     >
-                      刷题作答明细 ({activityDetail.attempts.length})
+                      答题作答明细 ({activityDetail.attempts.length})
                     </button>
                     <button
                       type="button"

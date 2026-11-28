@@ -341,7 +341,7 @@ app.post("/v1/auth/wechat/mp-webhook", async (c) => {
     fromUser &&
     toUser &&
     content &&
-    (/(登录|登陆|验证码|扫码|怎么登|注册|密码|rkgx)/i.test(content) || /^(1|网站|网址|学习|刷题)$/.test(content))
+    (/(登录|登陆|验证码|扫码|怎么登|注册|密码|rkgx)/i.test(content) || /^(1|网站|网址|学习|刷题|答题)$/.test(content))
   ) {
     return buildWeChatTextReply(
       `登录很简单，分 3 步：\n\n1. 打开 ${origin}/login/\n2. 查看网页上显示的最新 6 位数字\n3. 把这 6 位数字发到本对话框，网页自动登录\n\n同一浏览器登录一次可保持 180 天免登；登录后也可在「个人中心」设置账号密码，方便在电脑上直接登录。`

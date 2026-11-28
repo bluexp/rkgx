@@ -280,7 +280,7 @@ export default function RewardsStore(props: Props) {
             )}
           </h1>
           <p class="hero-desc" style="margin-bottom:18px;">
-            日常签到、读笔记、刷题累积<strong>学习积分</strong>；次日凌晨 01:00 自动结算，前 5 名（当日积分需超 500）每人发放 <strong>1 枚 GX 币</strong>，直接用于商城购物。
+            日常签到、读笔记、答题累积<strong>学习积分</strong>；次日凌晨 01:00 自动结算，前 5 名（当日积分需超 500）每人发放 <strong>1 枚 GX 币</strong>，直接用于商城购物。
           </p>
           <div class="hero-cta">
             <button
@@ -448,7 +448,7 @@ export default function RewardsStore(props: Props) {
                 兑换礼品正在筹备上新中
               </div>
               <p style="margin:0 auto;max-width:46ch;font-size:14px;line-height:1.7;color:var(--ink-muted);">
-                当前暂无上架礼品。您通过每日签到、阅读笔记、章节刷题、间隔复测与案例练习获得的积分均持续累计保留，礼品上新后即可直接兑换。
+                当前暂无上架礼品。您通过每日签到、阅读笔记、章节答题、间隔复测与案例练习获得的积分均持续累计保留，礼品上新后即可直接兑换。
               </p>
             </div>
           ) : (
