@@ -16,7 +16,7 @@ const mpOAuthEnabled = Boolean(env.WECHAT_MP_APP_ID && env.WECHAT_MP_APP_SECRET)
 const openQrEnabled = Boolean(env.WECHAT_OPEN_APP_ID && env.WECHAT_OPEN_APP_SECRET);
 ---
 
-<BaseLayout title="微信登录" activeNav="me">
+<BaseLayout title="微信登录" activeNav="me" hideMobileTabbar={true}>
   <section class="wrap" style="padding:48px 18px 64px;">
     <WeChatLoginCard
       client:load
