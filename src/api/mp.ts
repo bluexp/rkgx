@@ -256,13 +256,11 @@ mpApp.get("/articles", async (c) => {
   const user = await getUserFromRequest(c.env.DB_USER, c.req);
   const isGuestRestricted = !user && (series === "study" || series === "notes");
 
-  const freeIds = isGuestRestricted ? await getMiniArticlePreviewIds(db, series) : null;
-
   const where = chapter ? "WHERE series = ? AND chapter_code = ?" : "WHERE series = ?";
   const binds = chapter ? [series, chapter] : [series];
   const orderBy = series === "blog" ? "ORDER BY published_date DESC, article_rowid ASC" : "ORDER BY number ASC, article_rowid ASC";
 
-  const [countRow, listRes, chapters] = await Promise.all([
+  const [countRow, listRes, chapters, freeIds] = await Promise.all([
     db.prepare(`SELECT count(*) AS cnt FROM articles ${where}`).bind(...binds).first<{ cnt: number }>(),
     db
       .prepare(
@@ -284,6 +282,7 @@ mpApp.get("/articles", async (c) => {
         published_date: string;
       }>(),
     getCachedChapters(db),
+    isGuestRestricted ? getMiniArticlePreviewIds(db, series) : null,
   ]);
 
   const items = (listRes.results || []).map((row) => ({

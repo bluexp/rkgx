@@ -1,0 +1,45 @@
+---
+interface Props {
+  src: string;
+  original: string;
+  height: number;
+  alt: string;
+  defer?: boolean;
+}
+const { src, original, height, alt, defer = true } = Astro.props;
+---
+<a class="wechat-code" data-wechat-code data-deferred={defer || undefined} href={original} aria-label={alt} style={{ aspectRatio: `430 / ${height}` }}>
+  {defer ? (
+    <>
+      <template><img {src} width="430" {height} {alt} decoding="async" /></template>
+      <noscript><img {src} width="430" {height} {alt} /></noscript>
+    </>
+  ) : (
+    <img {src} width="430" {height} {alt} fetchpriority="high" decoding="async" />
+  )}
+</a>
+
+<script>
+  function showCode(link: Element) {
+    const template = link.querySelector("template");
+    if (template) template.replaceWith(template.content.cloneNode(true));
+  }
+  const codes = document.querySelectorAll("[data-wechat-code][data-deferred]");
+  if ("IntersectionObserver" in window) {
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          showCode(entry.target);
+          observer.unobserve(entry.target);
+        }
+      }
+    });
+    codes.forEach((code) => observer.observe(code));
+  } else {
+    codes.forEach(showCode);
+  }
+</script>
+
+<style>
+  .wechat-code, .wechat-code img { display: block; width: 100%; height: auto; }
+</style>

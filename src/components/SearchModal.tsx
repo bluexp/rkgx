@@ -43,24 +43,31 @@ export default function SearchModal() {
 
   useEffect(() => {
     const trimmed = query.trim();
-    if (trimmed.length < 2) {
+    if (!open || trimmed.length < 2) {
       setResults([]);
+      setLoading(false);
       return;
     }
+    const controller = new AbortController();
+    const { signal } = controller;
+    setResults([]);
+    setLoading(true);
     const timer = setTimeout(async () => {
-      setLoading(true);
       try {
-        const res = await fetch(`/api/v1/search?q=${encodeURIComponent(trimmed)}`);
+        const res = await fetch(`/api/v1/search?q=${encodeURIComponent(trimmed)}`, { signal });
         const data = (await res.json()) as { results?: SearchResult[] };
-        setResults(data.results || []);
+        if (!signal.aborted) setResults(data.results || []);
       } catch {
-        setResults([]);
+        if (!signal.aborted) setResults([]);
       } finally {
-        setLoading(false);
+        if (!signal.aborted) setLoading(false);
       }
     }, 220);
-    return () => clearTimeout(timer);
-  }, [query]);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, query]);
 
   return (
     <>

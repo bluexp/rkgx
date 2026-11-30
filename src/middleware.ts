@@ -1,5 +1,6 @@
 import { defineMiddleware } from "astro:middleware";
 import { SESSION_COOKIE, getSessionUserWithRenewal, parseCookieHeader } from "@/lib/auth";
+import { notesIndexPage } from "@/lib/article-routes";
 import { getCachedContentStamp } from "@/lib/cache";
 import { ARTICLE_MEDIA_BUILD } from "@/lib/article-media";
 
@@ -17,6 +18,10 @@ function buildNormalizedCacheUrl(url: URL, contentStamp: string): string {
   for (const key of ALLOWED_CACHE_PARAMS) {
     const val = url.searchParams.get(key);
     if (val) normalized.searchParams.set(key, val);
+  }
+  if (url.pathname === "/notes/") {
+    const page = notesIndexPage(url.searchParams);
+    if (page > 1) normalized.searchParams.set("page", String(page));
   }
   if (isOriginalIndex && url.searchParams.get("view") === "all") {
     normalized.searchParams.set("view", "all");
@@ -92,8 +97,6 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
   // Never cache responses with Set-Cookie or non-200 status
   if (canEdgeCache && response.status === 200 && !response.headers.has("Set-Cookie")) {
-    const bodyBuf = await response.arrayBuffer();
-
     // Store clean cacheable copy (avoid Vary: Cookie inside Workers Cache API store)
     if (edgeCache && cacheKey) {
       try {
@@ -101,7 +104,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
         storeHeaders.delete("Set-Cookie");
         storeHeaders.delete("Vary");
         storeHeaders.set("Cache-Control", "public, max-age=300");
-        const toStore = new Response(bodyBuf.slice(0), {
+        const toStore = new Response(response.clone().body, {
           status: 200,
           headers: storeHeaders,
         });
@@ -119,7 +122,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
     outHeaders.set("Vary", "Cookie, Authorization");
     outHeaders.set("X-RKGX-Cache", "MISS");
     if (outHeaders.get("Content-Type")?.includes("text/html")) outHeaders.set("X-RKGX-Offline", "public");
-    return new Response(bodyBuf, {
+    return new Response(response.body, {
       status: response.status,
       statusText: response.statusText,
       headers: outHeaders,

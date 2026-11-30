@@ -1,6 +1,11 @@
 export const WEB_ARTICLE_PREVIEW_COUNT = 5;
 export const MINI_ARTICLE_PREVIEW_COUNT = 6;
 
+export function notesIndexPage(search: URLSearchParams): number {
+  const page = search.get("page") || "";
+  return search.get("chapter") === "all" && /^[1-9]\d{0,5}$/.test(page) ? Number(page) : 1;
+}
+
 type ArticleSeries = "study" | "notes" | "blog";
 
 type RoutedArticle = {

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import http.cookiejar
 import json
+from pathlib import Path
 import sys
 import urllib.error
 import urllib.parse
@@ -61,6 +62,14 @@ def run(base_url: str, test_dev_auth: bool = False) -> None:
     assert health["counts"]["cases"] >= 30, f"unexpected cases: {health}"
     print(f"[PASS] /api/v1/health -> {health['counts']}")
 
+    # Standalone checkouts use the independently verified release inventory.
+    bank = Path(__file__).resolve().parents[2] / "真题库" / "原创练习.json"
+    chapter_count, original_count = 24, 576
+    if bank.is_file():
+        originals = json.loads(bank.read_text(encoding="utf-8"))
+        chapter_count = len({row["chapter"] for row in originals})
+        original_count = len(originals)
+
     # 2. Public pages
     checks = [
         ("/", "信息系统项目管理师"),
@@ -80,7 +89,7 @@ def run(base_url: str, test_dev_auth: bool = False) -> None:
         ("/exams/cases/", "下午案例分析"),
         ("/exams/cases/2026-1-1-case-001/", "我的答题草稿"),
         ("/exams/cases/2023-1-0-case-001/", "登录后查看完整案例与参考答案"),
-        ("/exams/original/", "24 章 · 192 道原创练习"),
+        ("/exams/original/", f"{chapter_count} 章 · {original_count} 道原创练习"),
         ("/exams/textbook/", "教材课后题答案核对"),
         ("/exams/calculations/", "计算题 10 大专题"),
         ("/exams/supplement/", "超纲新题专题"),

@@ -1,5 +1,6 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
+import WechatCode from "@/components/WechatCode.astro";
 import LucideIcon from "@/components/LucideIcon.astro";
 import { formatVersionLabel, getCachedSiteMeta } from "@/lib/cache";
 import { beijingDate } from "@/lib/points";
@@ -399,10 +400,11 @@ const totalQuestions =
           <h2 id="home-miniapp-title">微信小程序</h2>
           <p>手机上读笔记、刷真题，登录后同步学习进度。</p>
         </div>
-        <img
-          src="/media/wechat-miniapp-qr.jpg"
-          width="430"
-          height="490"
+        <WechatCode
+          defer={Boolean(user)}
+          src="/media/wechat-miniapp-qr.webp"
+          original="/media/wechat-miniapp-qr.jpg"
+          height={490}
           alt="使用微信扫一扫，打开软考高项小程序"
         />
       </section>
@@ -411,10 +413,10 @@ const totalQuestions =
           <h2 id="home-official-account-title">微信公众号</h2>
           <p>关注「信息系统项目管理师」，获取备考内容更新。</p>
         </div>
-        <img
-          src="/media/wechat-official-account-qr.jpg"
-          width="430"
-          height="430"
+        <WechatCode
+          src="/media/wechat-official-account-qr.webp"
+          original="/media/wechat-official-account-qr.jpg"
+          height={430}
           alt="使用微信扫一扫，关注信息系统项目管理师公众号"
         />
       </section>
@@ -487,12 +489,6 @@ const totalQuestions =
     margin: 6px 0 0;
     color: var(--ink-secondary);
     font-size: 14px;
-  }
-
-  .home-wechat img {
-    display: block;
-    width: 100%;
-    height: auto;
   }
 
   @media (max-width: 720px) {
