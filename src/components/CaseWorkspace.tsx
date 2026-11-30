@@ -4,10 +4,11 @@ interface Props {
   caseId: string;
   partsCount: number;
   answer: string;
+  learningAnswerHtml?: string;
   isLoggedIn: boolean;
 }
 
-export default function CaseWorkspace({ caseId, partsCount, answer, isLoggedIn }: Props) {
+export default function CaseWorkspace({ caseId, partsCount, answer, learningAnswerHtml, isLoggedIn }: Props) {
   const [drafts, setDrafts] = useState<Record<number, string>>({});
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "local">("idle");
   const [pointsMsg, setPointsMsg] = useState("");
@@ -129,7 +130,12 @@ export default function CaseWorkspace({ caseId, partsCount, answer, isLoggedIn }
       {showAnswer && (
         <div class="card" style="background:var(--bg-subtle);border-color:var(--brand);">
           <h3 style="margin:0 0 12px;font-size:16px;color:var(--brand);">参考答案与解析</h3>
-          <div style="white-space:pre-line;font-size:14.5px;line-height:1.85;color:var(--ink-primary);">{answer}</div>
+          {learningAnswerHtml ? (
+            <div data-learning-content style="white-space:pre-line;font-size:14.5px;line-height:1.85;color:var(--ink-primary);"
+              dangerouslySetInnerHTML={{ __html: learningAnswerHtml }} />
+          ) : (
+            <div style="white-space:pre-line;font-size:14.5px;line-height:1.85;color:var(--ink-primary);">{answer}</div>
+          )}
         </div>
       )}
     </section>

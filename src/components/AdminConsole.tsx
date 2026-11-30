@@ -1,6 +1,16 @@
 import { useEffect, useState } from "preact/hooks";
 import { formatBeijingTime, isWithinUtcHours, parseUtcMillis } from "@/lib/time";
 
+const registrationSourceLabels = {
+  mp_code: "公众号",
+  miniapp: "小程序",
+  mp_oauth: "公众号授权",
+  open_qr: "微信开放平台扫码",
+  dev_mock: "开发测试",
+  unknown: "来源不明",
+};
+type RegistrationSource = keyof typeof registrationSourceLabels;
+
 interface AdminUser {
   id: string;
   nickname: string;
@@ -13,7 +23,10 @@ interface AdminUser {
   checkin_streak: number;
   last_checkin_date?: string;
   login_id?: string | null;
-  wechat_count?: number;
+  registration_source?: RegistrationSource;
+  suspension_started_at?: number | null;
+  suspension_until?: number | null;
+  suspension_reason?: string | null;
   attempt_count: number;
   correct_count?: number;
   read_count?: number;
@@ -160,8 +173,12 @@ interface AdminSiteMessage {
   is_pinned: number;
   is_published: number;
   read_count: number;
+  read_count_24h: number;
+  last_read_at: string | null;
   created_at: string;
 }
+
+type MessageScope = "all" | "broadcast" | "direct";
 
 interface AdminTicketSummary {
   id: string;
@@ -196,6 +213,8 @@ const TKT_CAT_LABEL: Record<string, string> = {
 };
 
 const ACTIVITY_META: Record<string, { label: string; cls: string }> = {
+  content_limit: { label: "内容访问限流", cls: "badge-amber" },
+  account_release: { label: "解除停用", cls: "badge-muted" },
   register: { label: "新注册", cls: "badge-ok" },
   gx_coin: { label: "GX 币", cls: "badge-amber" },
   view: { label: "浏览文档", cls: "badge-muted" },
@@ -365,13 +384,39 @@ export default function AdminConsole() {
 
   // User search / filter / sort / pagination & activity detail modal
   const [userQuery, setUserQuery] = useState("");
-  const [userFilter, setUserFilter] = useState<"all" | "learners" | "active_24h" | "studied">("all");
+  const [userFilter, setUserFilter] = useState<"all" | "learners" | "active_24h" | "studied" | "suspended">("all");
+  const [userSourceFilter, setUserSourceFilter] = useState<"all" | RegistrationSource>("all");
   const [userSort, setUserSort] = useState<"active" | "newest" | "attempts" | "points">("active");
   const [userPage, setUserPage] = useState(1);
   const [userPageSize, setUserPageSize] = useState(15);
+  const [releasingUserId, setReleasingUserId] = useState<string | null>(null);
 
   // Site-wide activity filter & pagination
   const [activityKindFilter, setActivityKindFilter] = useState<string>("");
+  const [watermarkSample, setWatermarkSample] = useState("");
+  const [watermarkResult, setWatermarkResult] = useState("");
+  const [watermarkBusy, setWatermarkBusy] = useState(false);
+
+  async function lookupWatermark(event: Event) {
+    event.preventDefault();
+    setWatermarkBusy(true);
+    setWatermarkResult("");
+    try {
+      const res = await fetch("/api/v1/admin/content-watermark/lookup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sample: watermarkSample }),
+      });
+      const data = (await res.json()) as { account?: { id: string; nickname: string }; error?: string };
+      setWatermarkResult(res.ok && data.account
+        ? `匹配账号 ${data.account.nickname}（${data.account.id}）`
+        : data.error || "查询失败，请稍后重试。");
+    } catch {
+      setWatermarkResult("查询失败，请稍后重试。");
+    } finally {
+      setWatermarkBusy(false);
+    }
+  }
   const [activityQuery, setActivityQuery] = useState("");
   const [activityPage, setActivityPage] = useState(1);
   const [activityPageSize, setActivityPageSize] = useState(15);
@@ -426,7 +471,15 @@ export default function AdminConsole() {
   const [pointReason, setPointReason] = useState("");
 
   // Site messages & support tickets state
-  const [siteMessages, setSiteMessages] = useState<AdminSiteMessage[]>([]);
+  const [siteMessages, setSiteMessages] = useState<AdminSiteMessage[] | null>(null);
+  const [messageScope, setMessageScope] = useState<MessageScope>("all");
+  const [messageRefresh, setMessageRefresh] = useState(0);
+  const [messagesLoading, setMessagesLoading] = useState(false);
+  const [messagesError, setMessagesError] = useState(false);
+  const messageTotals = siteMessages?.reduce((totals, message) => ({
+    read: totals.read + message.read_count,
+    recent: totals.recent + message.read_count_24h,
+  }), { read: 0, recent: 0 });
   const [editingMsg, setEditingMsg] = useState<{
     id: string;
     recipientUserId: string;
@@ -546,13 +599,6 @@ export default function AdminConsole() {
     setArticles(data.articles || []);
   }
 
-  async function loadMessages() {
-    const res = await fetch("/api/v1/admin/messages");
-    if (!res.ok) return;
-    const data = (await res.json()) as { messages: AdminSiteMessage[] };
-    setSiteMessages(data.messages || []);
-  }
-
   async function loadTickets(status = ticketStatusFilter) {
     const qs = status ? `?status=${encodeURIComponent(status)}` : "";
     const res = await fetch(`/api/v1/admin/tickets${qs}`);
@@ -564,9 +610,31 @@ export default function AdminConsole() {
   useEffect(() => {
     loadOverview();
     loadArticles("", "");
-    loadMessages();
     loadTickets("");
   }, []);
+
+  useEffect(() => {
+    if (tab !== "inbox") return;
+    const controller = new AbortController();
+    setMessagesLoading(true);
+    setMessagesError(false);
+
+    async function loadMessages() {
+      try {
+        const res = await fetch(`/api/v1/admin/messages?scope=${messageScope}`, { signal: controller.signal });
+        if (!res.ok) throw new Error("无法加载站内信统计");
+        const data = (await res.json()) as { messages: AdminSiteMessage[] };
+        if (!controller.signal.aborted) setSiteMessages(data.messages);
+      } catch {
+        if (!controller.signal.aborted) setMessagesError(true);
+      } finally {
+        if (!controller.signal.aborted) setMessagesLoading(false);
+      }
+    }
+
+    void loadMessages();
+    return () => controller.abort();
+  }, [tab, messageScope, messageRefresh]);
 
   async function saveSiteMessage(e: Event) {
     e.preventDefault();
@@ -592,7 +660,7 @@ export default function AdminConsole() {
     }
     showToast(editingMsg.recipientUserId ? "专属站内信已发送" : "全站站内信已统一发出");
     setEditingMsg(null);
-    loadMessages();
+    setMessageRefresh((revision) => revision + 1);
   }
 
   async function deleteSiteMessage(id: string, title: string) {
@@ -600,7 +668,7 @@ export default function AdminConsole() {
     const res = await fetch(`/api/v1/admin/messages/${encodeURIComponent(id)}`, { method: "DELETE" });
     if (res.ok) {
       showToast("站内信已撤回删除");
-      loadMessages();
+      setMessageRefresh((revision) => revision + 1);
     }
   }
 
@@ -729,6 +797,40 @@ export default function AdminConsole() {
     loadOverview();
   }
 
+  async function releaseSuspension(user: AdminUser) {
+    const startedAt = user.suspension_started_at;
+    const suspendedUntil = user.suspension_until;
+    if (releasingUserId || !startedAt || !suspendedUntil) return;
+    if (!confirm(`解除「${user.nickname}」的停用？确认后该账号可以重新登录。`)) return;
+
+    setReleasingUserId(user.id);
+    try {
+      const res = await fetch(`/api/v1/admin/users/${encodeURIComponent(user.id)}/unsuspend`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ startedAt, suspendedUntil }),
+      });
+      if (res.status === 409) {
+        showToast("停用状态已变化，正在刷新");
+      } else if (!res.ok) {
+        showToast("解除停用失败，请稍后重试");
+        return;
+      } else {
+        setUsers((current) => current.map((u) =>
+          u.id === user.id && u.suspension_started_at === startedAt && u.suspension_until === suspendedUntil
+            ? { ...u, suspension_started_at: null, suspension_until: null, suspension_reason: null }
+            : u
+        ));
+        showToast(`已解除「${user.nickname}」的停用`);
+      }
+      await loadOverview().catch(() => {});
+    } catch {
+      showToast("无法确认解封结果，请刷新查看");
+    } finally {
+      setReleasingUserId(null);
+    }
+  }
+
   async function submitPointAdjust(e: Event) {
     e.preventDefault();
     if (!pointTarget) return;
@@ -796,8 +898,10 @@ export default function AdminConsole() {
 
   const filteredUsers = users
     .filter((u) => {
+      if (userSourceFilter !== "all" && (u.registration_source ?? "unknown") !== userSourceFilter) return false;
       if (userFilter === "learners" && u.role !== "learner") return false;
       if (userFilter === "active_24h" && !isWithinHours(u.last_active_at || u.created_at, 24)) return false;
+      if (userFilter === "suspended" && !u.suspension_until) return false;
       if (
         userFilter === "studied" &&
         (u.attempt_count || 0) === 0 &&
@@ -1078,11 +1182,44 @@ export default function AdminConsole() {
               </button>
             </div>
 
-            {siteMessages.length === 0 ? (
-              <div style="font-size:13.5px;color:var(--ink-muted);padding:12px 0;">
-                暂未发送过站内信，点击右上角「+ 发送站内信」即可向全体学员统一群发。
+            <section aria-labelledby="message-read-stats" style="padding-block:12px;border-block:1px solid var(--border-hairline);">
+              <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;">
+                <h3 id="message-read-stats" style="font-size:15px;margin:0;">站内信阅读统计</h3>
+                <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+                  <select
+                    aria-label="筛选站内信接收范围"
+                    value={messageScope}
+                    style="min-height:34px;padding-inline:8px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--bg-canvas);color:var(--ink-primary);font:inherit;font-size:13px;"
+                    onChange={(event) => {
+                      setSiteMessages(null);
+                      setMessageScope(event.currentTarget.value as MessageScope);
+                    }}
+                  >
+                    <option value="all">全部消息</option>
+                    <option value="broadcast">全站群发</option>
+                    <option value="direct">定向通知</option>
+                  </select>
+                  <button type="button" class="btn btn-secondary btn-sm" disabled={messagesLoading} onClick={() => setMessageRefresh((revision) => revision + 1)}>
+                    {messagesLoading ? "刷新中…" : "刷新统计"}
+                  </button>
+                </div>
               </div>
-            ) : (
+              <div aria-live="polite" style="display:grid;gap:6px;margin-top:8px;">
+                {messageTotals && (
+                  <div class="tabular" style="display:flex;flex-wrap:wrap;gap:6px 24px;font-size:13px;color:var(--ink-secondary);">
+                    <span>当前列表累计已读 <strong>{messageTotals.read}</strong> 人次</span>
+                    <span>近 24 小时新增 <strong>{messageTotals.recent}</strong> 人次</span>
+                  </div>
+                )}
+                {messagesError && <p style="margin:0;color:var(--err);font-size:13px;">统计加载失败，请点击刷新统计。</p>}
+              </div>
+              <p style="margin:6px 0 0;color:var(--ink-muted);font-size:12px;">每条消息按已读账号去重，包含手动标为已读。每次最多显示 100 条消息。</p>
+            </section>
+
+            {siteMessages?.length === 0 && (
+              <p style="margin:0;color:var(--ink-muted);font-size:13px;">当前筛选下暂无站内信。</p>
+            )}
+            {siteMessages && siteMessages.length > 0 && (
               <div class="table-scroll">
                 <table class="data-table">
                   <thead>
@@ -1091,6 +1228,8 @@ export default function AdminConsole() {
                       <th>接收范围</th>
                       <th>站内信标题</th>
                       <th>已读人数</th>
+                      <th>近 24 小时新增</th>
+                      <th>最近已读</th>
                       <th>发出时间</th>
                       <th>操作</th>
                     </tr>
@@ -1118,6 +1257,10 @@ export default function AdminConsole() {
                           </div>
                         </td>
                         <td class="tabular">{m.read_count} 人</td>
+                        <td class="tabular">{m.read_count_24h} 人</td>
+                        <td class="mono" style="font-size:12px;color:var(--ink-muted);" title={m.last_read_at ? "北京时间" : undefined}>
+                          {fmtTime(m.last_read_at)}
+                        </td>
                         <td class="mono" style="font-size:12px;color:var(--ink-muted);">
                           {fmtTime(m.created_at)}
                         </td>
@@ -1423,6 +1566,7 @@ export default function AdminConsole() {
                   ["attempt", "答题作答"],
                   ["checkin", "每日打卡"],
                   ["ticket", "工单"],
+                  ["content_limit", "内容访问限流"],
                 ] as const
               ).map(([code, label]) => (
                 <button
@@ -1442,6 +1586,25 @@ export default function AdminConsole() {
               刷新
             </button>
           </div>
+          <details style="padding:12px 0;border-bottom:1px solid var(--border-hairline);">
+            <summary style="cursor:pointer;">查询内容水印</summary>
+            <form onSubmit={lookupWatermark} style="display:grid;gap:8px;margin-top:10px;">
+              <textarea
+                rows={3}
+                maxLength={20000}
+                value={watermarkSample}
+                aria-label="含水印的原始文本"
+                placeholder="粘贴复制来的原始文本"
+                onInput={(e) => setWatermarkSample(e.currentTarget.value)}
+              />
+              <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+                <button class="btn btn-secondary btn-sm" type="submit" disabled={watermarkBusy || !watermarkSample}>
+                  {watermarkBusy ? "正在查询…" : "查询匹配账号"}
+                </button>
+                <span role="status">{watermarkResult}</span>
+              </div>
+            </form>
+          </details>
 
           {filteredActivities.length === 0 ? (
             <div style="font-size:13.5px;color:var(--ink-muted);padding:16px 0;text-align:center;">
@@ -1533,6 +1696,7 @@ export default function AdminConsole() {
                   ["learners", "仅学员"],
                   ["active_24h", "24h 活跃"],
                   ["studied", "有学习记录"],
+                  ["suspended", "已停用"],
                 ] as const
               ).map(([code, label]) => (
                 <button
@@ -1549,7 +1713,21 @@ export default function AdminConsole() {
               ))}
             </div>
 
-            <div style="display:flex;gap:8px;align-items:center;">
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+              <select
+                aria-label="首次注册来源"
+                value={userSourceFilter}
+                onChange={(e) => {
+                  setUserSourceFilter(e.currentTarget.value as typeof userSourceFilter);
+                  setUserPage(1);
+                }}
+                style="height:34px;padding:0 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg-canvas);font-size:12.5px;"
+              >
+                <option value="all">全部注册来源</option>
+                {Object.entries(registrationSourceLabels).map(([source, label]) => (
+                  <option key={source} value={source}>{label}</option>
+                ))}
+              </select>
               <select
                 value={userSort}
                 onChange={(e) => {
@@ -1583,6 +1761,8 @@ export default function AdminConsole() {
               </thead>
               <tbody>
                 {pagedUsers.map((u) => {
+                  const registrationSource = u.registration_source ?? "unknown";
+                  const suspensionUntil = u.suspension_until ? new Date(u.suspension_until * 1000).toISOString() : null;
                   const activeNow = isWithinHours(u.last_active_at || u.created_at, 24);
                   const acc =
                     u.attempt_count > 0
@@ -1599,16 +1779,35 @@ export default function AdminConsole() {
                           >
                             {u.nickname}
                           </button>
-                          {(u.wechat_count || 0) > 0 && (
-                            <span class="badge badge-ok" style="font-size:11px;">微信</span>
-                          )}
+                          <span
+                            class={`badge ${registrationSource === "unknown" ? "badge-muted" : "badge-ok"}`}
+                            title="首次注册来源"
+                            style="font-size:11px;"
+                          >
+                            {registrationSourceLabels[registrationSource]}
+                          </span>
                           {u.login_id && (
                             <span class="badge badge-muted" style="font-size:11px;">{u.login_id}</span>
                           )}
                         </div>
                         <div class="mono" style="font-size:11.5px;color:var(--ink-muted);margin-top:2px;">
-                          {u.id} · {u.target_exam || "未设考期"}
+                          {u.target_exam || "未设考期"}
                         </div>
+                        {suspensionUntil && (
+                          <div style="font-size:12px;color:var(--ink-secondary);margin-top:6px;">
+                            <div><strong style="color:var(--err);">已停用</strong> · {u.suspension_reason || "未记录原因"}</div>
+                            <div>北京时间 <time class="mono" dateTime={suspensionUntil}>{fmtTime(suspensionUntil)}:{suspensionUntil.slice(17, 19)}</time> 到期</div>
+                            <button
+                              type="button"
+                              class="btn btn-secondary btn-sm"
+                              style="margin-top:4px;"
+                              disabled={releasingUserId !== null}
+                              onClick={() => releaseSuspension(u)}
+                            >
+                              {releasingUserId === u.id ? "正在解除…" : "解除停用"}
+                            </button>
+                          </div>
+                        )}
                       </td>
                       <td class="mono" style="font-size:12px;white-space:nowrap;">
                         <div style="display:flex;align-items:center;gap:5px;">

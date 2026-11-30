@@ -31,6 +31,7 @@ export default function CompleteArticleButton({ articleId, articleTitle, isLogge
         alreadyClaimed?: boolean;
         capped?: boolean;
         balance?: number;
+        message?: string;
       };
       if (res.ok && data.ok) {
         setDone(true);
@@ -41,7 +42,11 @@ export default function CompleteArticleButton({ articleId, articleTitle, isLogge
         } else {
           setFeedback("本篇已完成学习记录");
         }
+      } else {
+        setFeedback(data.message || "提交失败，请稍后重试。");
       }
+    } catch {
+      setFeedback("提交失败，请稍后重试。");
     } finally {
       setBusy(false);
     }

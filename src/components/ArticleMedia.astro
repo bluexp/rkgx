@@ -1,0 +1,196 @@
+---
+import type { insertArticleMedia } from "@/lib/article-media";
+
+interface Props {
+  panels: ReturnType<typeof insertArticleMedia>["panels"];
+}
+
+const { panels } = Astro.props;
+---
+
+{panels.length > 0 && (
+  <>
+    {panels.map((panel) => (
+      <template id={panel.id} data-title={panel.title}>
+        {panel.items.map((item) => (
+          <figure class="article-media-plate">
+            <a href={item.url} target="_blank" rel="noopener" aria-label={`新标签页查看原尺寸 ${item.label}`}>
+              <img src={item.url} alt={item.label} width={item.width} height={item.height} decoding="async" />
+            </a>
+            <figcaption><span>{item.caption}</span><a href={item.url} target="_blank" rel="noopener">原尺寸</a></figcaption>
+          </figure>
+        ))}
+      </template>
+    ))}
+    <dialog class="article-media-dialog" aria-labelledby="article-media-title" data-article-media-dialog>
+      <div class="article-media-header">
+        <h2 id="article-media-title"></h2>
+        <form method="dialog">
+          <button type="submit" autofocus>关闭</button>
+        </form>
+      </div>
+      <div class="article-media-pages" data-article-media-pages></div>
+    </dialog>
+  </>
+)}
+
+<script>
+  function bindMediaDialog() {
+    const dialog = document.querySelector<HTMLDialogElement>("[data-article-media-dialog]");
+    const body = document.querySelector<HTMLElement>("[data-learning-content]");
+    const title = dialog?.querySelector<HTMLElement>("#article-media-title");
+    const pages = dialog?.querySelector<HTMLElement>("[data-article-media-pages]");
+    if (!body || !title || !pages || !dialog || typeof dialog.showModal !== "function" || dialog.dataset.bound) return;
+    dialog.dataset.bound = "yes";
+    let trigger: HTMLAnchorElement | null = null;
+
+    body.addEventListener("click", (event) => {
+      if (!(event.target instanceof Element)) return;
+      const link = event.target.closest<HTMLAnchorElement>("[data-article-media]");
+      if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      const template = document.getElementById(link.dataset.articleMedia ?? "");
+      if (!(template instanceof HTMLTemplateElement)) return;
+
+      title.textContent = template.dataset.title ?? "";
+      pages.replaceChildren(template.content.cloneNode(true));
+      dialog.showModal();
+      pages.scrollTop = 0;
+      trigger = link;
+      event.preventDefault();
+    });
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) dialog.close();
+    });
+    dialog.addEventListener("close", () => {
+      pages.replaceChildren();
+      trigger?.focus({ preventScroll: true });
+      trigger = null;
+    });
+  }
+
+  bindMediaDialog();
+  document.addEventListener("astro:page-load", bindMediaDialog);
+</script>
+
+<style is:global>
+  .article-media-links {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 18px;
+    margin: -6px 0 20px;
+  }
+
+  .prose a.article-media-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 42px;
+    padding: 6px 0;
+    color: var(--brand);
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 4px;
+  }
+
+  .article-media-link svg {
+    width: 17px;
+    height: 17px;
+    flex: 0 0 17px;
+  }
+
+  .article-media-dialog:not([open]) { display: none; }
+
+  .article-media-dialog {
+    position: fixed;
+    inset: 50dvh auto auto 50vw;
+    display: flex;
+    flex-direction: column;
+    width: min(1050px, calc(100vw - 24px));
+    max-width: calc(100vw - 24px);
+    max-height: min(88dvh, 960px);
+    margin: 0;
+    padding: 0;
+    transform: translate(-50%, -50%);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    background: var(--bg-canvas);
+    color: var(--ink-primary);
+  }
+
+  .article-media-dialog::backdrop { background: rgba(20, 20, 19, 0.65); }
+  body:has(.article-media-dialog[open]) { overflow: hidden; }
+
+  .article-media-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px clamp(14px, 3vw, 26px);
+    border-bottom: 1px solid var(--border-hairline);
+  }
+
+  .article-media-header h2 {
+    margin: 0;
+    font-size: clamp(1rem, 2.2vw, 1.3rem);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .article-media-header button {
+    min-height: 44px;
+    padding-inline: 10px;
+    color: var(--brand);
+    background: transparent;
+    border: 0;
+    white-space: nowrap;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .article-media-pages {
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 12px clamp(10px, 3vw, 26px) 20px;
+  }
+
+  .article-media-plate {
+    margin: 0 auto;
+    max-width: 850px;
+  }
+
+  .article-media-plate + .article-media-plate {
+    margin-top: 18px;
+    padding-top: 18px;
+    border-top: 1px solid var(--border-hairline);
+  }
+
+  .article-media-plate img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin-inline: auto;
+    background: #faf9f5;
+  }
+
+  .article-media-plate figcaption {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    margin-top: 8px;
+    color: var(--ink-secondary);
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+
+  .article-media-plate figcaption a {
+    flex: 0 0 auto;
+    color: var(--brand);
+    padding-block: 6px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+</style>

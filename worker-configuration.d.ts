@@ -5,7 +5,9 @@ interface __BaseEnv_Env {
 	MEDIA_PUBLIC: R2Bucket;
 	DB_CONTENT: D1Database;
 	DB_USER: D1Database;
+	DB_EXPERT_UPDATES: D1Database;
 	ASSETS: Fetcher;
+	CONTENT_IP_RATE_LIMIT: RateLimit;
 	SITE_ORIGIN: "https://rkgx.cc";
 	SITE_NAME: "软考高项 · rkgx.cc";
 	CONTENT_VERSION: "2026.11.27 · 笔记1.0.3 / 改写1.0.3 / 题库1.0.1";

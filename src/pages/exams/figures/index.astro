@@ -1,91 +1,214 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
+import ExamFigure from "@/components/ExamFigure.astro";
+import { FREE_QUESTION_LIMIT, checkContentScrapeGuard, isFreeGuestQuestion } from "@/lib/security";
 
-const db = Astro.locals.runtime.env.DB_CONTENT;
+type Table = { title?: string; headers: string[]; rows: (string | number)[][]; note?: string };
+type Diagram = { note?: string; nodes?: unknown[]; series?: unknown[] };
+type Figure = { id: string; title: string; data: Table | Diagram | null };
+type Group = { id: string; title: string; figures: Figure[]; questionIds: string[] };
+type Question = {
+  id: string;
+  bank_type: string;
+  paper_id: string | null;
+  chapter_code: string | null;
+  source_label: string;
+  stem: string;
+  parts_json: string;
+  stem_table_json: string | null;
+};
+
+const { DB_CONTENT: db, DB_USER: dbUser } = Astro.locals.runtime.env;
 const user = Astro.locals.user;
-const isGuest = !user;
-const EXAM_FREE_LIMIT = 3;
-const rowsRes = await db
-  .prepare("SELECT * FROM figures ORDER BY id DESC")
-  .all<{
-    id: string;
-    title: string;
-    kind: string;
-    paper_id: string | null;
-    question_ids_json: string;
-    data_json: string;
-  }>();
-const rows = rowsRes.results || [];
+const path = "/exams/figures/";
+const rows = (await db.prepare(
+  "SELECT id, title, question_ids_json, data_json FROM figures ORDER BY id DESC",
+).all<{ id: string; title: string; question_ids_json: string; data_json: string }>()).results;
+
+const groups = new Map<string, Group>();
+rows.forEach((row, index) => {
+  const questionIds: string[] = JSON.parse(row.question_ids_json || "[]");
+  const key = questionIds.length ? questionIds.slice().sort().join(",") : row.id;
+  if (!groups.has(key)) groups.set(key, { id: row.id, title: row.title, figures: [], questionIds });
+  const group = groups.get(key)!;
+  group.figures.push({
+    id: row.id,
+    title: row.title,
+    data: user || index < FREE_QUESTION_LIMIT ? JSON.parse(row.data_json || "{}") : null,
+  });
+});
+const catalog = Array.from(groups.values());
+const requestedFigure = Astro.url.searchParams.get("figure");
+const group = catalog.find((item) => item.figures.some((figure) => figure.id === requestedFigure)) || catalog[0];
+const accessible = group?.figures.some((figure) => figure.data);
+const requestedQuestion = Astro.url.searchParams.get("question") || "";
+const questionIds = group?.questionIds || [];
+const questionId = questionIds.includes(requestedQuestion) ? requestedQuestion : questionIds[0];
+const hrefFor = (figure: string, qid?: string) => {
+  const params = new URLSearchParams({ figure });
+  if (qid) params.set("question", qid);
+  return `${path}?${params}`;
+};
+const loginHref = `/login/?next=${encodeURIComponent(group ? hrefFor(group.id, questionId) : path)}`;
+
+let question: Question | null = null;
+let locked = Boolean(questionId && !accessible);
+let notice = "";
+if (accessible && questionId) {
+  const row = await db.prepare(
+    `SELECT id, bank_type, paper_id, chapter_code, source_label, stem, parts_json, stem_table_json
+     FROM questions WHERE id = ? LIMIT 1`,
+  ).bind(questionId).first<Question>();
+  if (row) {
+    locked = !user && !await isFreeGuestQuestion(db, row);
+    if (!locked) {
+      const denial = await checkContentScrapeGuard(dbUser, user, "question", row.id);
+      if (denial) notice = denial.message;
+      else question = row;
+    }
+  }
+}
+const parts: { label?: string; choices?: Record<string, string> }[] = question ? JSON.parse(question.parts_json || "[]") : [];
+const sourceTable: Table | null = question?.stem_table_json ? JSON.parse(question.stem_table_json) : null;
+const tableKey = (table: Table) => JSON.stringify([table.headers.map(String), table.rows.map((row) => row.map(String))]);
+const tableShown = sourceTable && group?.figures.some(({ data }) => (
+  data && "headers" in data && tableKey(data) === tableKey(sourceTable)
+));
 ---
 
-<BaseLayout title="真题速查图表" activeNav="exams">
-  <section class="wrap section-block">
-    <div class="section-head">
+<BaseLayout title="真题速查图表" activeNav="exams" wrapMobileHeader>
+  <section class="wrap figure-page">
+    <div class="figure-header">
       <div>
-        <h1 class="serif" style="margin:0;font-size:28px;">真题速查图表</h1>
-        <p class="section-sub">整理自历年真题中的 49 张数据表与示意图，手机可左右滑动查看</p>
+        <h1>真题速查图表</h1>
+        <p class="section-sub">{rows.length} 张图表 · {catalog.length} 组</p>
       </div>
-      <a href="/exams/" class="btn btn-secondary btn-sm">← 返回题库</a>
+      <a href="/exams/" class="btn btn-ghost btn-sm">← 返回题库</a>
     </div>
 
-    {isGuest && (
-      <div class="guest-preview-bar">
-        <span>未登录仅可免费试看前 {EXAM_FREE_LIMIT} 张速查图表，其余图表已置灰，微信免费登录后即可全部解锁。</span>
-        <a href="/login/?next=/exams/figures/" class="btn btn-primary btn-sm">免费登录解锁 →</a>
-      </div>
-    )}
+    {!group ? (
+      <p>暂无真题图表。</p>
+    ) : (
+      <>
+        <form class="figure-picker" method="get" action={path}>
+          <label for="figure-select">选择图表</label>
+          <select id="figure-select" name="figure">
+            {catalog.map((entry) => (
+              <option value={entry.id} selected={entry.id === group.id}>
+                {entry.title}{entry.figures.length > 1 ? `（${entry.figures.length} 张）` : ""}
+              </option>
+            ))}
+          </select>
+          <button type="submit" class="btn btn-secondary btn-sm">查看</button>
+        </form>
 
-    <div class="grid-2">
-      {rows.map((fig, idx) => {
-        const locked = isGuest && idx >= EXAM_FREE_LIMIT;
-        if (locked) {
-          return (
-            <a
-              href="/login/?next=/exams/figures/"
-              class="card card-link card-locked"
-              style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;"
-            >
-              <h2 class="card-title" style="margin:0;">{fig.title}</h2>
-              <div class="card-foot">
-                <span class="badge badge-muted">🔒 登录后查看图表</span>
-                <span style="font-size:12.5px;">登录解锁 →</span>
+        <div class="figure-board">
+          <section class="figure-pane" aria-label="图表" tabindex="0">
+            {group.figures.map((figure) => figure.data ? (
+              <ExamFigure title={figure.title} data={figure.data} />
+            ) : (
+              <div class="figure-locked">
+                <h2>{figure.title}</h2>
+                <a href={loginHref}>登录查看图表</a>
               </div>
-            </a>
-          );
-        }
-        const data = JSON.parse(fig.data_json || "{}") as {
-          headers?: string[];
-          rows?: string[][];
-          note?: string;
-        };
-        const qids = JSON.parse(fig.question_ids_json || "[]") as string[];
-        return (
-          <article class="card">
-            <h2 class="card-title">{fig.title}</h2>
-            {data.headers && data.rows && (
-              <div class="table-scroll">
-                <table class="data-table">
-                  <thead>
-                    <tr>{data.headers.map((h) => <th>{h}</th>)}</tr>
-                  </thead>
-                  <tbody>
-                    {data.rows.slice(0, 6).map((r) => (
-                      <tr>{r.map((cell) => <td>{cell}</td>)}</tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            {qids.length > 0 && (
-              <div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:6px;">
-                {qids.map((qid, idx) => (
-                  <a href={`/exams/questions/${qid}/`} class="badge badge-brand">查看原题{qids.length > 1 ? ` ${idx + 1}` : ""} →</a>
+            ))}
+          </section>
+
+          <section class="figure-pane question-pane" aria-labelledby="figure-question-title" tabindex="0">
+            <div class="figure-question-head">
+              <h2 id="figure-question-title">原题{question?.source_label ? ` · ${question.source_label}` : ""}</h2>
+              {question && <a class="figure-action" href={`/exams/questions/${encodeURIComponent(question.id)}/`}>去作答 →</a>}
+            </div>
+            {accessible && questionIds.length > 1 && (
+              <nav class="related-questions" aria-label="关联原题">
+                {questionIds.map((id, index) => (
+                  <a href={hrefFor(group.id, id)} aria-current={id === questionId ? "page" : undefined}>原题 {index + 1}</a>
                 ))}
-              </div>
+              </nav>
             )}
-          </article>
-        );
-      })}
-    </div>
+            {question ? (
+              <>
+                <p class="figure-question-stem">{question.stem}</p>
+                {sourceTable && !tableShown && <ExamFigure title={sourceTable.title || "题干附表"} data={sourceTable} />}
+                {parts.map((part) => (
+                  <div class="figure-options">
+                    {part.label && <p>{part.label}</p>}
+                    <ul>
+                      {Object.entries(part.choices || {}).sort(([a], [b]) => a.localeCompare(b)).map(([key, text]) => (
+                        <li><strong>{key}.</strong><span>{text}</span></li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </>
+            ) : locked ? (
+              <p><a href={loginHref} class="figure-action">登录查看原题</a></p>
+            ) : (
+              <p class="section-sub">{notice || "暂无关联原题。"}</p>
+            )}
+          </section>
+        </div>
+      </>
+    )}
   </section>
 </BaseLayout>
+
+<script>
+  document.querySelector("#figure-select")?.addEventListener("change", (event) => {
+    (event.currentTarget as HTMLSelectElement).form?.requestSubmit();
+  });
+</script>
+
+<style>
+  .figure-page { padding-block: 22px; }
+  .figure-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .figure-header h1 { margin: 0; font-size: clamp(24px, 3vw, 36px); }
+  .figure-picker { display: flex; gap: 8px; align-items: center; margin-block: 14px; }
+  .figure-picker label { color: var(--ink-secondary); white-space: nowrap; font-size: 14px; }
+  .figure-picker select {
+    min-width: 0;
+    width: min(360px, 100%);
+    padding: 6px 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--bg-surface);
+  }
+  .figure-picker button { flex: none; }
+  .figure-board {
+    display: grid;
+    grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr);
+    gap: 0 22px;
+    border-top: 1px solid var(--border-hairline);
+    border-bottom: 1px solid var(--border-hairline);
+  }
+  .figure-pane {
+    min-width: 0;
+    max-height: max(230px, calc(100svh - 238px));
+    overflow: auto;
+    padding: 14px 6px 14px 0;
+    overscroll-behavior: contain;
+  }
+  .question-pane { padding-left: 18px; border-left: 1px solid var(--border-hairline); }
+  .figure-question-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .figure-question-head h2, .figure-locked h2 { margin: 0; font-size: 16px; }
+  .figure-question-stem { margin: 10px 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+  .figure-action, .figure-locked a { color: var(--brand); font-size: 14px; font-weight: 650; white-space: nowrap; }
+  .figure-question-head .figure-action { flex: none; }
+  .figure-options ul { display: grid; gap: 5px; list-style: none; padding: 0; margin: 8px 0 0; }
+  .figure-options li { display: flex; gap: 8px; overflow-wrap: anywhere; }
+  .figure-options li strong { flex: 0 0 20px; }
+  .related-questions { display: flex; gap: 12px; margin-block: 8px; font-size: 13px; }
+  .related-questions a[aria-current] { color: var(--brand); font-weight: 700; }
+  .figure-locked + .figure-locked { margin-top: 16px; }
+  @media (max-width: 730px) {
+    .figure-page { padding-block: 14px; }
+    .figure-picker { margin-block: 8px; }
+    .figure-board {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr) minmax(0, 1.18fr);
+      height: max(220px, calc(100svh - 240px - var(--tabbar-h) - env(safe-area-inset-bottom, 0px)));
+    }
+    .figure-pane { max-height: none; padding-block: 10px; }
+    .question-pane { padding-left: 0; border-left: 0; border-top: 1px solid var(--border-hairline); }
+  }
+</style>

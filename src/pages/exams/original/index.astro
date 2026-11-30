@@ -1,85 +1,340 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
+import Icon from "@/components/Icon";
+import { FREE_QUESTION_LIMIT, getFreeGuestQuestionIds, questionStemPreview } from "@/lib/security";
+import {
+  getOriginalPracticeChapters, getOriginalPracticeSectionNames, originalPracticeCategories,
+  originalPracticeSectionCode, originalPracticeStemPreview,
+} from "@/lib/original-practice";
 
+type PracticeQuestion = {
+  id: string;
+  chapter_code: string;
+  section_code: string;
+  textbook_print_page: number | null;
+  source_number: number;
+  stem: string;
+};
+
+const path = "/exams/original/";
+const chapterHref = (code: string) => `${path}?chapter=${encodeURIComponent(code)}`;
 const db = Astro.locals.runtime.env.DB_CONTENT;
-const user = Astro.locals.user;
-const isGuest = !user;
-const EXAM_FREE_LIMIT = 3;
-const activeChapter = Astro.url.searchParams.get("chapter") || "";
+const isGuest = !Astro.locals.user;
+const requestedChapter = Astro.url.searchParams.get("chapter");
+const chapters = await getOriginalPracticeChapters(db);
+const activeChapter = chapters.find((chapter) => chapter.code === requestedChapter);
+const showingAll = !activeChapter && Astro.url.searchParams.get("view") === "all";
+const listingQuestions = Boolean(activeChapter || showingAll);
+const activePath = activeChapter ? chapterHref(activeChapter.code) : showingAll ? `${path}?view=all` : path;
+const total = chapters.reduce((sum, chapter) => sum + chapter.question_count, 0);
 
-const [chaptersRes, listRes] = await Promise.all([
-  db.prepare("SELECT code, ordinal, title FROM chapters ORDER BY ordinal").all<{ code: string; ordinal: number; title: string }>(),
-  (activeChapter
-    ? db.prepare(
-        `SELECT id, chapter_code, section_code, textbook_print_page, source_number, stem, is_holdout
-         FROM questions WHERE bank_type = 'original' AND chapter_code = ? ORDER BY source_number`
-      ).bind(activeChapter)
-    : db.prepare(
-        `SELECT id, chapter_code, section_code, textbook_print_page, source_number, stem, is_holdout
-         FROM questions WHERE bank_type = 'original' ORDER BY CAST(chapter_code AS INTEGER), source_number`
-      )
-  ).all<{
-    id: string;
-    chapter_code: string;
-    section_code: string;
-    textbook_print_page: number | null;
-    source_number: number;
-    stem: string;
-    is_holdout: number;
-  }>(),
-]);
+const categories = originalPracticeCategories(chapters);
 
-const chapters = chaptersRes.results || [];
-const rows = listRes.results || [];
+let sectionNames = new Map<string, string>();
+const questionsByChapter = new Map<string, Map<string, PracticeQuestion[]>>();
+let freeIds: Set<string> | null = null;
+
+if (listingQuestions) {
+  const query = `SELECT id, chapter_code, section_code, textbook_print_page, source_number, stem
+                 FROM questions WHERE bank_type = 'original'`;
+  const questions = activeChapter
+    ? db.prepare(`${query} AND chapter_code = ? ORDER BY source_number, id`).bind(activeChapter.code)
+    : db.prepare(`${query} ORDER BY CAST(chapter_code AS INTEGER), source_number, id`);
+  const [questionRes, names, guestIds] = await Promise.all([
+    questions.all<PracticeQuestion>(),
+    getOriginalPracticeSectionNames(db, activeChapter?.code),
+    isGuest ? getFreeGuestQuestionIds(db) : null,
+  ]);
+  freeIds = guestIds;
+  sectionNames = names;
+  for (const question of questionRes.results || []) {
+    const sectionCode = originalPracticeSectionCode(question.section_code);
+    let sections = questionsByChapter.get(question.chapter_code);
+    if (!sections) {
+      sections = new Map();
+      questionsByChapter.set(question.chapter_code, sections);
+    }
+    const rows = sections.get(sectionCode);
+    if (rows) rows.push(question);
+    else sections.set(sectionCode, [question]);
+  }
+}
+
+const visibleChapters = activeChapter ? [activeChapter] : chapters;
+const title = activeChapter ? `第 ${activeChapter.code} 章 ${activeChapter.title}` : "原创练习";
+const SectionHeading = showingAll ? "h3" : "h2";
+
 ---
 
-<BaseLayout title="24 章原创练习" activeNav="exams">
-  <section class="wrap section-block">
-    <div class="section-head">
+<BaseLayout title={activeChapter ? `${title} · 原创练习` : title} activeNav="exams" wrapMobileHeader={listingQuestions}>
+  <section class:list={["wrap section-block practice", { "practice-reading": listingQuestions }]}>
+    <a href={listingQuestions ? path : "/exams/"} class="practice-back">
+      <Icon name="chevron-right" size={16} />
+      {listingQuestions ? "章节目录" : "返回题库"}
+    </a>
+    <header class="practice-header">
       <div>
-        <h1 class="serif" style="margin:0;font-size:28px;">24 章原创练习</h1>
-        <p class="section-sub">每章 8 道易错辨析题（共 192 题），检验概念是不是真吃透了</p>
+        <h1>{title}</h1>
+        <p class="section-sub">
+          {activeChapter ? `${activeChapter.question_count} 道原创练习` : `${chapters.length} 章 · ${total} 道原创练习`}
+        </p>
       </div>
-      <a href="/exams/" class="btn btn-secondary btn-sm">← 返回题库</a>
-    </div>
+      {!listingQuestions && <a href={`${path}?view=all`} class="practice-link">查看全部题目 <Icon name="chevron-right" /></a>}
+    </header>
 
-    <div class="filter-bar">
-      <a href="/exams/original/" class:list={["pill-link", { active: !activeChapter }]}>全部 192 题</a>
-      {chapters.map((ch) => (
-        <a href={`/exams/original/?chapter=${ch.code}`} class:list={["pill-link", { active: activeChapter === ch.code }]}>
-          第{ch.code}章
-        </a>
-      ))}
-    </div>
-
-    {isGuest && (
-      <div class="guest-preview-bar">
-        <span>未登录仅可免费试看前 {EXAM_FREE_LIMIT} 道原创题，其余题目已置灰，微信免费登录后即可全部解锁。</span>
-        <a href="/login/?next=/exams/original/" class="btn btn-primary btn-sm">免费登录解锁 →</a>
-      </div>
+    {!listingQuestions ? (
+      <nav aria-label="原创练习章节">
+        {categories.map((category) => (
+          <section class="practice-category">
+            <h2>{category.title}</h2>
+            <ul class="practice-chapters">
+              {category.chapters.map((chapter) => (
+                <li>
+                  <a class="practice-chapter" href={chapterHref(chapter.code)}>
+                    <span class="practice-chapter-code tabular">第 {chapter.code} 章</span>
+                    <strong>{chapter.title}</strong>
+                    <Icon name="chevron-right" size={16} />
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </nav>
+    ) : (
+      <>
+        {isGuest && (
+          <div class="practice-guest">
+            <span>每章前 {FREE_QUESTION_LIMIT} 题可免费试做。</span>
+            <a href={`/login/?next=${encodeURIComponent(activePath)}`}>登录后查看全部</a>
+          </div>
+        )}
+        {visibleChapters.map((chapter) => {
+          const sections = questionsByChapter.get(chapter.code);
+          return (
+            <section class="practice-question-chapter">
+              {showingAll && (
+                <h2><a href={chapterHref(chapter.code)}>第 {chapter.code} 章 {chapter.title}</a></h2>
+              )}
+              {!sections ? <p class="section-sub">本章暂无原创练习。</p> : Array.from(sections)
+                .sort(([left], [right]) => left.localeCompare(right, "zh-CN", { numeric: true }))
+                .map(([code, questions]) => (
+                <div class="practice-section">
+                  <SectionHeading class="practice-section-title">
+                    {code && <span class="practice-section-code tabular">{code}</span>}
+                    {sectionNames.get(code) || (code ? "" : "本章练习")}
+                  </SectionHeading>
+                  <ul>
+                    {questions.map((question) => {
+                      const locked = freeIds !== null && !freeIds.has(question.id);
+                      const target = `/exams/questions/${encodeURIComponent(question.id)}/?chapter=${encodeURIComponent(question.chapter_code)}&from=original`;
+                      const stem = locked || (showingAll && !isGuest)
+                        ? questionStemPreview(question.stem)
+                        : isGuest ? question.stem : originalPracticeStemPreview(question.stem);
+                      return (
+                        <li>
+                          <a class="practice-question" href={locked ? `/login/?next=${encodeURIComponent(target)}` : target}>
+                            <span class="practice-stem">{stem}</span>
+                            <span class="practice-question-meta">
+                              <span class="practice-question-number tabular">第 {question.source_number} 题</span>
+                              {question.section_code && <span class="tabular">{question.section_code}</span>}
+                              {question.textbook_print_page !== null && <span class="tabular">第 {question.textbook_print_page} 页</span>}
+                            </span>
+                            <span class="practice-question-icon">
+                              <Icon name={locked ? "lock" : "chevron-right"} />
+                              {locked && <span class="practice-sr-only">登录后查看</span>}
+                            </span>
+                          </a>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))}
+            </section>
+          );
+        })}
+      </>
     )}
-
-    <div class="q-list-card">
-      {rows.map((q, idx) => {
-        const locked = isGuest && idx >= EXAM_FREE_LIMIT;
-        const target = `/exams/questions/${q.id}/?chapter=${q.chapter_code}`;
-        const href = locked ? `/login/?next=${encodeURIComponent(target)}` : target;
-        return (
-          <a href={href} class:list={["q-row", { "is-locked": locked }]}>
-            <span class="q-num">{locked ? "🔒" : String(idx + 1).padStart(2, "0")}</span>
-            <div>
-              <div class="q-row-stem">{q.stem}</div>
-              <div style="font-size:11.5px;color:var(--ink-muted);margin-top:3px;">
-                第 {q.chapter_code} 章 · 第 {q.source_number} 题
-              </div>
-            </div>
-            <div class="q-row-meta">
-              <span class="badge badge-muted mono">{q.section_code}</span>
-              {q.textbook_print_page && <span class="badge badge-amber mono tabular">P.{q.textbook_print_page}</span>}
-            </div>
-          </a>
-        );
-      })}
-    </div>
   </section>
 </BaseLayout>
+
+<style>
+  .practice {
+    padding-top: clamp(24px, 4vw, 48px);
+    padding-inline: clamp(18px, 3vw, 28px);
+  }
+  .practice-reading {
+    max-width: 920px;
+  }
+  .practice-back,
+  .practice-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 36px;
+    color: var(--brand);
+    font-size: 14px;
+    font-weight: 650;
+  }
+  .practice-back :global(svg) {
+    transform: rotate(180deg);
+  }
+  .practice-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: end;
+    gap: 12px 20px;
+    flex-wrap: wrap;
+    margin: 12px 0 24px;
+  }
+  .practice-header h1 {
+    margin: 0;
+    font-size: clamp(32px, 4.2vw, 48px);
+    line-height: 1.2;
+  }
+  .practice-header .section-sub {
+    margin-top: 10px;
+  }
+  .practice-category {
+    display: grid;
+    grid-template-columns: minmax(160px, 21%) minmax(0, 1fr);
+    gap: 8px 28px;
+    border-top: 1px solid var(--border-hairline);
+    padding: 11px 0;
+  }
+  .practice-category h2 {
+    margin: 0;
+    padding: 12px 0;
+    color: var(--brand);
+    font-size: 16px;
+  }
+  .practice-chapters,
+  .practice-section ul {
+    padding: 0;
+    margin: 0;
+    list-style: none;
+  }
+  .practice-chapters {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0 20px;
+  }
+  .practice-chapter {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 8px;
+    min-height: 46px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border-hairline);
+    color: var(--ink-primary);
+    font-size: 14px;
+  }
+  .practice-chapter-code,
+  .practice-question-meta {
+    color: var(--ink-muted);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .practice-chapter :global(svg),
+  .practice-question-icon {
+    color: var(--ink-muted);
+  }
+  .practice-chapter:hover,
+  .practice-question:hover,
+  .practice-question-chapter > h2 a:hover {
+    color: var(--brand);
+    background: var(--brand-soft);
+  }
+  .practice-guest {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    border-top: 1px solid var(--border-hairline);
+    padding: 12px 0 4px;
+    color: var(--ink-secondary);
+    font-size: 13px;
+  }
+  .practice-guest a {
+    color: var(--brand);
+    font-weight: 650;
+  }
+  .practice-question-chapter + .practice-question-chapter {
+    margin-top: 34px;
+  }
+  .practice-question-chapter > h2:not(.practice-section-title) {
+    margin: 20px 0 0;
+    font-size: 23px;
+  }
+  .practice-section {
+    margin-top: 18px;
+  }
+  .practice-section-title {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    margin: 0;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border-hairline);
+    font-size: 16px;
+  }
+  .practice-section-code {
+    color: var(--brand);
+  }
+  .practice-question {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 5px 14px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border-hairline);
+    color: var(--ink-primary);
+  }
+  .practice-stem {
+    grid-column: 1;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+  .practice-question-meta {
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 1;
+    gap: 12px;
+  }
+  .practice-question-number {
+    color: var(--ink-secondary);
+  }
+  .practice-question-icon {
+    display: flex;
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  .practice-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  @media (max-width: 1000px) {
+    .practice-chapters {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 660px) {
+    .practice-category {
+      display: block;
+      padding-bottom: 14px;
+    }
+    .practice-category h2 {
+      padding: 8px 0;
+    }
+    .practice-chapters {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

@@ -32,7 +32,7 @@ OUT_SQL = CLOUD_APP / "data" / "seed_content.sql"
 PUBLIC_BLOG_MEDIA = CLOUD_APP / "public" / "media" / "blog"
 
 HEADING_RE = re.compile(r"^(?:\d+\.|\d+\.\d+\.\d+) \S")
-STUDY_TITLE_RE = re.compile(r"信息系统项目管理师教程第四版学习笔记[（(]([1-9]\d*)[)）]")
+STUDY_TITLE_RE = re.compile(r"信息系统项目管理师教程第四版学习笔记[（(][1-9]\d*[)）]|学习笔记\([1-9]\d*\)\|.+")
 REWRITE_TITLE_RE = re.compile(r"《信息系统项目管理师教程4》改写版_([1-9]\d*)｜(.+)")
 
 
@@ -130,9 +130,9 @@ def export_notes(series_slug: str, default_version: str = "") -> list[dict]:
         raw = file.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n").strip()
         first_line = raw.split("\n", 1)[0]
         m = title_re.fullmatch(first_line)
-        if not m:
+        if not m and series_slug != "study":
             continue
-        number = int(m[1])
+        number = int(file.name.split("-", 1)[0]) if series_slug == "study" else int(m[1])
         _, _, rest = raw.partition("\n\n摘要\n")
         summary, sep, body = rest.partition("\n\n正文\n\n")
         if not sep:
@@ -154,6 +154,8 @@ def export_notes(series_slug: str, default_version: str = "") -> list[dict]:
             sub_m = re.match(r"\d+\.\d+\s+(.+)", subject)
             if sub_m:
                 subject = sub_m[1]
+            if not m and first_line != subject:
+                continue
 
         lead_terms = list(emphasis_map.get(str(number), {}).items())
         practice_q = ""
@@ -220,13 +222,13 @@ def export_notes(series_slug: str, default_version: str = "") -> list[dict]:
                     "series": "study",
                     "number": num,
                     "slug": f"{num:02d}",
-                    "title": f"信息系统项目管理师教程第四版学习笔记({num})",
+                    "title": "",
                     "subject": sub_m[1] if sub_m else sub,
                     "summary": "该篇已发表在微信公众号，点击可直接前往微信原文阅读。",
                     "chapter_code": str(int(ch_m[1])) if ch_m else "",
                     "chapter_path": path,
                     "reading_time": "",
-                    "version": "",
+                    "version": default_version,
                     "published_url": rec.get("url", ""),
                     "published_date": "",
                     "body_html": "",
@@ -235,6 +237,19 @@ def export_notes(series_slug: str, default_version: str = "") -> list[dict]:
                     "practice_answer": "",
                     "textbook_ref": "",
                 }
+
+        by_section = {}
+        for record in records.values():
+            location = record["chapter_path"].split(" → ", 1)[1]
+            section = tuple(map(int, location.split()[0].split(".")))
+            if section in by_section:
+                raise ValueError(f"学习笔记章节重复：{record['chapter_path']}")
+            by_section[section] = record
+        ordered = [by_section[section] for section in sorted(by_section)]
+        for number, record in enumerate(ordered, 1):
+            record["number"] = number
+            record["title"] = record["subject"]
+        return ordered
 
     return [records[k] for k in sorted(records)]
 

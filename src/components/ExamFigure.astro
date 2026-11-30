@@ -1,0 +1,190 @@
+---
+type Table = { title?: string; headers: string[]; rows: (string | number)[][]; note?: string };
+type Diagram = { note?: string; nodes?: unknown[]; series?: unknown[] };
+interface Props {
+  title: string;
+  data: Table | Diagram;
+}
+const { title, data } = Astro.props;
+---
+
+<figure class="exam-figure">
+  <figcaption>{title}</figcaption>
+  {"headers" in data ? (
+    <div class="figure-table-scroll">
+      <table class="figure-table" aria-label={title}>
+        <thead><tr>{data.headers.map((header) => <th scope="col">{header}</th>)}</tr></thead>
+        <tbody>{data.rows.map((row) => <tr>{row.map((cell) => <td>{cell}</td>)}</tr>)}</tbody>
+      </table>
+    </div>
+  ) : (
+    <canvas class="figure-diagram" width="1200" height="660" role="img" aria-label={title} data-diagram={JSON.stringify(data)}></canvas>
+  )}
+  {data.note && <p class="figure-note">{data.note}</p>}
+</figure>
+
+<script>
+  type Point = [number, number];
+  type Network = {
+    nodes: [string, number, number][];
+    edges: [number, number, string][];
+    cells?: string[][][];
+    directed?: boolean;
+  };
+  type Chart = {
+    xLabel: string; yLabel: string; xTicks: number[]; yTicks: number[];
+    series: { label: string; style: string; points: Point[] }[];
+  };
+
+  const width = 600;
+  const height = 330;
+
+  function setup(canvas: HTMLCanvasElement) {
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const styles = getComputedStyle(canvas);
+    const color = (name: string) => styles.getPropertyValue(name).trim();
+    ctx.setTransform(2, 0, 0, 2, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    ctx.font = "14px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineWidth = 1.4;
+    ctx.fillStyle = color("--ink-primary");
+
+    function line(ax: number, ay: number, bx: number, by: number) {
+      ctx!.beginPath();
+      ctx!.moveTo(ax, ay);
+      ctx!.lineTo(bx, by);
+      ctx!.stroke();
+    }
+    return { ctx, color, line };
+  }
+
+  function renderNetwork(canvas: HTMLCanvasElement, data: Network) {
+    const canvasState = setup(canvas);
+    if (!canvasState || !data.nodes.length) return;
+    const { ctx, color, line } = canvasState;
+    const xs = data.nodes.map((n) => n[1]);
+    const ys = data.nodes.map((n) => n[2]);
+    const left = Math.min(...xs);
+    const top = Math.min(...ys);
+    const spanX = Math.max(...xs) - left;
+    const spanY = Math.max(...ys) - top;
+    const scale = Math.min((width - 84) / Math.max(1, spanX), (height - 68) / Math.max(1, spanY));
+    const points = data.nodes.map(([, x, y]) => [
+      (width - spanX * scale) / 2 + (x - left) * scale,
+      (height - spanY * scale) / 2 + (y - top) * scale,
+    ]);
+    const nodeWidth = data.cells ? 64 : 38;
+    const nodeHeight = data.cells ? 54 : 27;
+    ctx.strokeStyle = color("--ink-muted");
+
+    for (const [from, to, label] of data.edges) {
+      const [ax, ay] = points[from];
+      const [bx, by] = points[to];
+      const dx = bx - ax;
+      const dy = by - ay;
+      const angle = Math.atan2(dy, dx);
+      const t = 1 / Math.max(Math.abs(dx) / (nodeWidth / 2 + 3), Math.abs(dy) / (nodeHeight / 2 + 3));
+      const x = bx - dx * t;
+      const y = by - dy * t;
+      line(ax, ay, x, y);
+      if (data.directed) {
+        line(x, y, x - 8 * Math.cos(angle - .45), y - 8 * Math.sin(angle - .45));
+        line(x, y, x - 8 * Math.cos(angle + .45), y - 8 * Math.sin(angle + .45));
+      }
+      if (label) {
+        const centerX = (ax + bx) / 2;
+        const centerY = (ay + by) / 2;
+        const labelWidth = ctx.measureText(label).width + 8;
+        ctx.fillStyle = color("--bg-canvas");
+        ctx.fillRect(centerX - labelWidth / 2, centerY - 8, labelWidth, 16);
+        ctx.fillStyle = color("--ink-primary");
+        ctx.fillText(label, centerX, centerY);
+      }
+    }
+    data.nodes.forEach(([label], index) => {
+      const [x, y] = points[index];
+      ctx.fillStyle = color("--bg-canvas");
+      ctx.fillRect(x - nodeWidth / 2, y - nodeHeight / 2, nodeWidth, nodeHeight);
+      ctx.strokeRect(x - nodeWidth / 2, y - nodeHeight / 2, nodeWidth, nodeHeight);
+      ctx.fillStyle = color("--ink-primary");
+      ctx.fillText(label, x, y);
+      const matrix = data.cells?.[index];
+      if (matrix) {
+        ctx.font = "11px system-ui, sans-serif";
+        matrix.forEach((row, rowIndex) => row.forEach((value, column) => {
+          ctx.fillText(value, x + (column - 1) * 19, y + (rowIndex ? 16 : -16));
+        }));
+        ctx.font = "14px system-ui, sans-serif";
+      }
+    });
+  }
+
+  function renderChart(canvas: HTMLCanvasElement, data: Chart) {
+    const canvasState = setup(canvas);
+    if (!canvasState || !data.xTicks.length || !data.yTicks.length) return;
+    const { ctx, color, line } = canvasState;
+    const left = 54, right = width - 20, top = 34, bottom = height - 70;
+    const xMin = data.xTicks[0], xMax = data.xTicks[data.xTicks.length - 1];
+    const yMin = data.yTicks[0], yMax = data.yTicks[data.yTicks.length - 1];
+    const xAt = (x: number) => left + (x - xMin) * (right - left) / (xMax - xMin);
+    const yAt = (y: number) => bottom - (y - yMin) * (bottom - top) / (yMax - yMin);
+
+    data.yTicks.forEach((tick) => {
+      ctx.strokeStyle = color("--border-hairline");
+      line(left, yAt(tick), right, yAt(tick));
+      ctx.fillText(String(tick), left - 23, yAt(tick));
+    });
+    ctx.strokeStyle = color("--ink-muted");
+    line(left, top, left, bottom);
+    line(left, bottom, right, bottom);
+    data.xTicks.forEach((tick) => ctx.fillText(String(tick), xAt(tick), bottom + 15));
+    ctx.fillText(data.yLabel, left, 14);
+    ctx.fillText(data.xLabel, (left + right) / 2, bottom + 36);
+    data.series.forEach(({ style, points, label }, index) => {
+      const dashed = style === "dashed";
+      ctx.strokeStyle = ctx.fillStyle = color(dashed ? "--accent-amber" : style === "circle" ? "--brand" : "--ink-secondary");
+      ctx.setLineDash(dashed ? [5, 4] : []);
+      points.forEach(([x, y], i) => {
+        if (i) line(xAt(points[i - 1][0]), yAt(points[i - 1][1]), xAt(x), yAt(y));
+        if (dashed) return;
+        if (style === "circle") {
+          ctx.beginPath();
+          ctx.arc(xAt(x), yAt(y), 3, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillRect(xAt(x) - 3, yAt(y) - 3, 6, 6);
+        }
+      });
+      const legendX = (index + .5) * width / data.series.length;
+      line(legendX - 67, height - 13, legendX - 42, height - 13);
+      ctx.fillText(label, legendX + 18, height - 13);
+      ctx.setLineDash([]);
+    });
+  }
+
+  function paintFigures() {
+    for (const canvas of document.querySelectorAll<HTMLCanvasElement>(".figure-diagram")) {
+      const data: Network | Chart = JSON.parse(canvas.dataset.diagram || "{}");
+      if ("nodes" in data) renderNetwork(canvas, data);
+      else if ("series" in data) renderChart(canvas, data);
+    }
+  }
+
+  paintFigures();
+  new MutationObserver(paintFigures).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+</script>
+
+<style>
+  .exam-figure { margin: 0; }
+  .exam-figure + .exam-figure { margin-top: 16px; }
+  figcaption { margin: 0 0 8px; color: var(--ink-primary); font-size: 15px; font-weight: 700; }
+  .figure-table-scroll { overflow-x: auto; }
+  .figure-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .figure-table th, .figure-table td { padding: 5px 7px; border: 1px solid var(--border-hairline); text-align: left; }
+  .figure-table th { background: var(--bg-subtle); font-weight: 650; }
+  .figure-diagram { display: block; width: 100%; height: auto; }
+  .figure-note { margin: 6px 0 0; color: var(--ink-muted); font-size: 13px; }
+</style>

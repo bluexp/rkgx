@@ -50,6 +50,7 @@ export default function QuestionRunner({
     isCorrect: boolean;
     correctAnswer: string;
     explanation: string;
+    learningExplanationHtml?: string;
     persisted: boolean;
     nextReviewDue: string | null;
     pointsAwarded?: number;
@@ -82,6 +83,7 @@ export default function QuestionRunner({
         isCorrect: boolean;
         correctAnswer: string;
         explanation: string;
+        learningExplanationHtml?: string;
         persisted: boolean;
         nextReviewDue: string | null;
         pointsAwarded?: number;
@@ -305,9 +307,14 @@ export default function QuestionRunner({
             </div>
           ) : null}
 
-          <div style="font-size:14.5px;line-height:1.8;color:var(--ink-primary);white-space:pre-line;">
-            {result.explanation || question.explanation || "暂无额外文字解析。"}
-          </div>
+          {result.learningExplanationHtml ? (
+            <div data-learning-content style="font-size:14.5px;line-height:1.8;color:var(--ink-primary);white-space:pre-line;"
+              dangerouslySetInnerHTML={{ __html: result.learningExplanationHtml }} />
+          ) : (
+            <div style="font-size:14.5px;line-height:1.8;color:var(--ink-primary);white-space:pre-line;">
+              {result.explanation || question.explanation || "暂无额外文字解析。"}
+            </div>
+          )}
 
           {(question.sectionCode || question.textbookPrintPage) && (
             <div class="citation-bar" style="margin-top:16px;">

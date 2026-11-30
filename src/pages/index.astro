@@ -1,7 +1,7 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
 import LucideIcon from "@/components/LucideIcon.astro";
-import { formatVersionLabel, getCachedChapters, getCachedSiteMeta } from "@/lib/cache";
+import { formatVersionLabel, getCachedSiteMeta } from "@/lib/cache";
 import { beijingDate } from "@/lib/points";
 
 const db = Astro.locals.runtime.env.DB_CONTENT;
@@ -9,24 +9,7 @@ const dbUser = Astro.locals.runtime.env.DB_USER;
 const user = Astro.locals.user;
 const today = beijingDate();
 
-const [meta, chapters, latestBlogRes] = await Promise.all([
-  getCachedSiteMeta(db),
-  user ? getCachedChapters(db) : [],
-  user
-    ? db
-        .prepare(
-          "SELECT slug, title, summary, published_date FROM articles WHERE series = 'blog' ORDER BY published_date DESC, rowid ASC LIMIT 4"
-        )
-        .all<{
-          slug: string;
-          title: string;
-          summary: string;
-          published_date: string;
-        }>()
-    : null,
-]);
-
-const blogs = latestBlogRes?.results || [];
+const meta = await getCachedSiteMeta(db);
 const versionLabel = formatVersionLabel(meta, Astro.locals.runtime?.env?.CONTENT_VERSION || "");
 
 let dueReviewCount = 0;
@@ -72,7 +55,7 @@ if (user) {
          WHERE user_id = ?
          GROUP BY article_id
          ORDER BY last_at DESC
-         LIMIT 3`
+         LIMIT 1`
       )
       .bind(user.id)
       .all<{ article_id: string; series: string; title: string }>()
@@ -86,7 +69,6 @@ if (user) {
   userReadDoneCount = readDone?.cnt ?? 0;
   todayPointsEarned = todayPts?.total ?? 0;
 
-  // Compute user's today daily leaderboard rank if they earned points today
   if (todayPointsEarned > 0 && user.role === "learner") {
     const rankRow = await dbUser
       .prepare(
@@ -108,7 +90,7 @@ if (user) {
   if (rawViews.length > 0) {
     const placeholders = rawViews.map(() => "?").join(",");
     const slugRows = await db
-      .prepare(`SELECT id, series, slug FROM articles WHERE id IN (${placeholders})`)
+      .prepare(`SELECT id, series, route_slug AS slug FROM routed_articles WHERE id IN (${placeholders})`)
       .bind(...rawViews.map((v) => v.article_id))
       .all<{ id: string; series: string; slug: string }>();
     const slugMap = new Map((slugRows.results || []).map((r) => [r.id, r]));
@@ -123,27 +105,8 @@ const bjHour = new Date(Date.now() + 8 * 3600 * 1000).getUTCHours();
 const greeting = bjHour < 11 ? "早上好" : bjHour < 14 ? "中午好" : bjHour < 18 ? "下午好" : "晚上好";
 const checkedInToday = Boolean(user && user.lastCheckinDate === today);
 const accuracy = userAttemptCount > 0 ? Math.round((userCorrectCount / userAttemptCount) * 100) : null;
-const goalPct = user ? Math.min(100, Math.round((todayAttemptCount / Math.max(1, user.dailyGoal)) * 100)) : 0;
 const resumeItem = recentViews.find((v) => Boolean(v.slug));
 const resumeHref = resumeItem ? `/${resumeItem.series}/${resumeItem.slug}/` : "/study/";
-
-const isTop5Qualified = todayRankNo !== null && todayRankNo <= 5 && todayPointsEarned > 500;
-const rankBadgeStyle = isTop5Qualified
-  ? "text-decoration:none;background:var(--accent-amber-soft);color:var(--accent-amber);border:1px solid rgba(229,147,92,0.35);"
-  : "text-decoration:none;background:var(--bg-subtle);color:var(--ink-secondary);";
-const rankBadgeText =
-  todayRankNo === null
-    ? ""
-    : isTop5Qualified
-    ? `今日榜第 ${todayRankNo} 名（明日 01:00 预计 +1 GX 币）`
-    : todayRankNo <= 5
-    ? `今日榜第 ${todayRankNo} 名（当日超 500 分可领 GX 币）`
-    : `今日榜第 ${todayRankNo} 名`;
-const dueReviewStyle =
-  dueReviewCount > 0
-    ? "font-size:20px;font-weight:700;margin-top:4px;color:var(--accent-amber);"
-    : "font-size:20px;font-weight:700;margin-top:4px;color:var(--ink-primary);";
-const goalBarStyle = `width:${goalPct}%;height:100%;border-radius:999px;background:var(--brand);transition:width 0.3s;`;
 const resumeLabel = resumeItem
   ? `继续阅读：${resumeItem.title.slice(0, 14)}${resumeItem.title.length > 14 ? "…" : ""}`
   : "从第 1 篇笔记开始";
@@ -154,159 +117,143 @@ const totalQuestions =
   Number(meta.textbook_ex_count || 0);
 ---
 
-<BaseLayout title="软考高项自学站 · rkgx.cc" activeNav="home" versionLabel={versionLabel} compactHome={!user}>
+<BaseLayout title="软考高项自学站 · rkgx.cc" activeNav="home" versionLabel={versionLabel} compactHome={true}>
   {user ? (
-    <section class="hero-section">
-      <div class="wrap">
-        <div
-          class="hero-card"
-          style="display:grid;grid-template-columns:1fr;gap:22px;padding:28px 28px 24px;"
-        >
-          {/* Row 1: Greeting + Dual-Currency Wallet (Points + GX Coins) */}
-          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:18px;">
-            <div>
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-                <span class="hero-eyebrow" style="margin:0;">
-                  <span>目标考期 · {user.targetExam}</span>
-                  <span>·</span>
-                  <span>连续打卡 {user.checkinStreak} 天</span>
-                </span>
-                {todayRankNo !== null && (
-                  <a href="/leaderboard/" class="badge" style={rankBadgeStyle}>
-                    {rankBadgeText}
+    <section class="uh-stage">
+      <div class="wrap uh-wrap">
+        <div class="uh-grid">
+          {/* Left: Personal Editorial Open-Canvas Greeting, Metrics & Primary Actions */}
+          <div class="uh-main">
+            <div class="uh-kicker">
+              <span class="gh-dot" aria-hidden="true"></span>
+              <span>目标考期 · {user.targetExam}</span>
+              <span class="gh-sep">·</span>
+              <span>连续打卡 {user.checkinStreak} 天</span>
+              {todayRankNo !== null && (
+                <>
+                  <span class="gh-sep">·</span>
+                  <a href="/leaderboard/" class="uh-rank-link">
+                    今日榜 #{todayRankNo}
                   </a>
-                )}
-              </div>
-              <h1 class="hero-title" style="font-size:clamp(24px,3vw,32px);margin:0 0 8px;">
-                {greeting}，{user.nickname}
-              </h1>
-              <p class="hero-desc" style="margin:0;max-width:560px;">
-                {dueReviewCount > 0
-                  ? `今天有 ${dueReviewCount} 道到期错题建议优先复测，清完错题再推进新章节效果最好。`
-                  : todayAttemptCount >= user.dailyGoal
-                  ? "今日做题目标已达成！可以继续阅读笔记、巩固案例或冲击今日积分榜 Top 5 赢取 GX 币。"
-                  : `今日已完成 ${todayAttemptCount} / ${user.dailyGoal} 题目标；日常学习攒积分，次日 01:00 为前 5 名（当日积分超 500）自动发 1 GX 币。`}
-              </p>
+                </>
+              )}
             </div>
 
-            {/* Dual-Currency Asset Card: Points + GX Coins */}
-            <div style="display:grid;grid-template-columns:repeat(2,minmax(136px,1fr));gap:10px;min-width:288px;">
-              <a
-                href="/rewards/"
-                style="padding:14px 16px;border-radius:14px;background:var(--accent-amber-soft);border:1px solid rgba(229,147,92,0.3);display:block;transition:transform 0.14s;"
-              >
-                <div style="font-size:12px;color:var(--accent-amber);font-weight:600;display:flex;align-items:center;justify-content:space-between;">
-                  <span>GX 币</span>
-                  <span style="font-size:11px;opacity:0.85;">去购物 →</span>
+            <h1 class="uh-title">{greeting}，{user.nickname}</h1>
+
+            <p class="uh-sub">
+              {dueReviewCount > 0
+                ? `有 ${dueReviewCount} 道错题已到复测时间，建议先清错题再学新章节。`
+                : todayAttemptCount >= user.dailyGoal
+                ? `今日 ${user.dailyGoal} 题目标已完成，继续看笔记或练一道下午案例。`
+                : `今日已完成 ${todayAttemptCount} / ${user.dailyGoal} 题目标，稳扎稳打推进。`}
+            </p>
+
+            <div class="uh-accent-line" aria-hidden="true"></div>
+
+            {/* Open Metrics Grid (De-boxed, directly on warm canvas) */}
+            <div class="uh-metrics" aria-label="学习进度概览">
+              <div class="uh-m-col">
+                <div class="uh-m-val tabular">
+                  {todayAttemptCount}<span class="uh-m-slash">/</span><span class="uh-m-subnum">{user.dailyGoal}</span>
                 </div>
-                <div class="tabular" style="font-size:28px;font-weight:800;color:var(--accent-amber);line-height:1.2;margin-top:4px;">
-                  {user.gxCoinsBalance}
+                <div class="uh-m-lbl">今日答题</div>
+              </div>
+
+              <a href="/review/" class="uh-m-col uh-m-link">
+                <div class:list={["uh-m-val", "tabular", { "is-amber": dueReviewCount > 0 }]}>
+                  {dueReviewCount}
                 </div>
-                <div style="font-size:11.5px;color:var(--ink-muted);margin-top:3px;">
-                  累计 {user.gxCoinsLifetime} 枚 · 商城通用
-                </div>
+                <div class="uh-m-lbl">待复测错题</div>
               </a>
 
-              <a
-                href="/leaderboard/"
-                style="padding:14px 16px;border-radius:14px;background:var(--brand-soft);border:1px solid var(--brand-ring);display:block;transition:transform 0.14s;"
-              >
-                <div style="font-size:12px;color:var(--brand);font-weight:600;display:flex;align-items:center;justify-content:space-between;">
-                  <span class="ic-inline"><LucideIcon name="sparkles" size={14} /><span>学习积分</span></span>
-                  <span style="font-size:11px;opacity:0.85;">积分榜 →</span>
+              <div class="uh-m-col">
+                <div class="uh-m-val tabular">
+                  {userAttemptCount}
+                  {accuracy !== null && <span class="uh-m-acc">{accuracy}%</span>}
                 </div>
-                <div class="tabular" style="font-size:28px;font-weight:800;color:var(--brand);line-height:1.2;margin-top:4px;">
-                  {user.pointsBalance}
-                </div>
-                <div style="font-size:11.5px;color:var(--ink-muted);margin-top:3px;">
-                  今日 +{todayPointsEarned} · 累计 {user.pointsLifetime}
-                </div>
-              </a>
-            </div>
-          </div>
-
-          {/* Row 2: Daily Progress Bar + 4 Personal Study Metrics */}
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;">
-            <div class="metric-box" style="padding:12px 14px;">
-              <div style="display:flex;justify-content:space-between;align-items:baseline;">
-                <span class="metric-lbl" style="margin:0;">今日答题目标</span>
-                <span class="mono tabular" style="font-size:13px;font-weight:700;color:var(--brand);">
-                  {todayAttemptCount} / {user.dailyGoal}
-                </span>
+                <div class="uh-m-lbl">累计做题</div>
               </div>
-              <div style="height:6px;border-radius:999px;background:var(--border-hairline);overflow:hidden;margin-top:10px;">
-                <div style={goalBarStyle} />
+
+              <div class="uh-m-col">
+                <div class="uh-m-val tabular">{userReadDoneCount}</div>
+                <div class="uh-m-lbl">已读篇章</div>
               </div>
             </div>
 
-            <div class="metric-box" style="padding:12px 14px;">
-              <div class="metric-lbl" style="margin:0;">累计做题 · 正确率</div>
-              <div class="tabular" style="font-size:20px;font-weight:700;margin-top:4px;">
-                {userAttemptCount} 题
-                {accuracy !== null && (
-                  <span style="font-size:13px;font-weight:600;color:var(--ok);margin-left:6px;">{accuracy}%</span>
-                )}
-              </div>
-            </div>
-
-            <div class="metric-box" style="padding:12px 14px;">
-              <div class="metric-lbl" style="margin:0;">待复测错题</div>
-              <div class="tabular" style={dueReviewStyle}>
-                {dueReviewCount} 题
-              </div>
-            </div>
-
-            <div class="metric-box" style="padding:12px 14px;">
-              <div class="metric-lbl" style="margin:0;">已完读文档</div>
-              <div class="tabular" style="font-size:20px;font-weight:700;margin-top:4px;">
-                {userReadDoneCount} 篇
-              </div>
-            </div>
-          </div>
-
-          {/* Row 3: Quick Personalized Actions & Recent Footprints */}
-          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding-top:12px;border-top:1px solid var(--border-hairline);">
-            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-              <a href={resumeHref} class="btn btn-hero-main btn-sm">
-                {resumeLabel}
+            {/* Focused Primary Actions */}
+            <div class="uh-actions">
+              <a href={resumeHref} class="btn gh-btn-primary">
+                <span>{resumeLabel}</span>
+                <span class="gh-arrow" aria-hidden="true">→</span>
               </a>
               {dueReviewCount > 0 ? (
-                <a href="/review/" class="btn btn-hero-ghost btn-sm">
+                <a href="/review/" class="btn btn-secondary gh-btn-sec">
                   复测错题 ({dueReviewCount})
                 </a>
               ) : (
-                <a href="/learn/" class="btn btn-hero-ghost btn-sm">
+                <a href="/learn/" class="btn btn-secondary gh-btn-sec">
                   按章答题
                 </a>
               )}
-              <a href="/rewards/" class="btn btn-hero-ghost btn-sm">
-                {checkedInToday ? "GX 币商城" : "每日签到 +10 分"}
-              </a>
-              <a href="/leaderboard/" class="btn btn-hero-ghost btn-sm">
-                积分榜 Top 20
-              </a>
-              <a href="/me/" class="btn btn-hero-ghost btn-sm">
-                个人中心
-              </a>
+              {!checkedInToday && (
+                <a href="/rewards/" class="uh-checkin-link">
+                  每日签到 +10 分 →
+                </a>
+              )}
             </div>
-
-            {recentViews.length > 0 && (
-              <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12px;color:var(--ink-muted);">
-                <span>最近阅读：</span>
-                {recentViews
-                  .filter((v) => Boolean(v.slug))
-                  .map((v) => (
-                    <a
-                      href={`/${v.series}/${v.slug}/`}
-                      class="badge badge-muted"
-                      style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"
-                    >
-                      {v.title}
-                    </a>
-                  ))}
-              </div>
-            )}
           </div>
+
+          {/* Right: De-boxed Editorial Hairline Entry List */}
+          <nav class="uh-list" aria-label="核心学习入口">
+            <a href="/study/" class="uh-row">
+              <span class="uh-row-ic is-brand">
+                <LucideIcon name="book-open" size={18} />
+              </span>
+              <span class="uh-row-body">
+                <span class="uh-row-title">学习笔记</span>
+                <span class="uh-row-desc">一节一篇重点提纲，附随堂小测</span>
+              </span>
+              <span class="uh-row-meta tabular">{meta.study_count || 120} 篇</span>
+              <LucideIcon name="chevron-right" size={16} style="color:var(--ink-muted);" />
+            </a>
+
+            <a href="/notes/" class="uh-row">
+              <span class="uh-row-ic is-amber">
+                <LucideIcon name="edit" size={18} />
+              </span>
+              <span class="uh-row-body">
+                <span class="uh-row-title">教材改写版</span>
+                <span class="uh-row-desc">用大白话和项目例子拆解生涩难点</span>
+              </span>
+              <span class="uh-row-meta tabular">{meta.notes_count || 402} 篇</span>
+              <LucideIcon name="chevron-right" size={16} style="color:var(--ink-muted);" />
+            </a>
+
+            <a href="/exams/" class="uh-row">
+              <span class="uh-row-ic is-brand">
+                <LucideIcon name="clipboard-check" size={18} />
+              </span>
+              <span class="uh-row-body">
+                <span class="uh-row-title">题库与专题训练</span>
+                <span class="uh-row-desc">历年机考真题、计算专题与章节练习</span>
+              </span>
+              <span class="uh-row-meta tabular">{totalQuestions || 1103}+ 题</span>
+              <LucideIcon name="chevron-right" size={16} style="color:var(--ink-muted);" />
+            </a>
+
+            <a href="/exams/cases/" class="uh-row">
+              <span class="uh-row-ic is-muted">
+                <LucideIcon name="history" size={18} />
+              </span>
+              <span class="uh-row-body">
+                <span class="uh-row-title">下午案例分析</span>
+                <span class="uh-row-desc">在线拟写要点，自动存草稿对照答案</span>
+              </span>
+              <span class="uh-row-meta tabular">{meta.case_count || 33} 题</span>
+              <LucideIcon name="chevron-right" size={16} style="color:var(--ink-muted);" />
+            </a>
+          </nav>
         </div>
       </div>
     </section>
@@ -445,220 +392,468 @@ const totalQuestions =
       </div>
     </section>
   )}
-
-  {user && (
-    <Fragment>
-      <!-- Two Reading Series -->
-      <section class="section-block">
-        <div class="wrap">
-          <div class="section-head">
-            <div>
-              <h2 class="section-title">学习笔记与教材改写版</h2>
-              <p class="section-sub">两套资料都标好了教材页码，零基础建议先看学习笔记</p>
-            </div>
-          </div>
-          <div class="grid-2">
-            <a href="/study/" class="card card-link">
-              <div class="card-kicker">
-                <span class="badge badge-brand">零基础首选</span>
-                <span class="mono tabular">{meta.study_count || 120} 篇</span>
-              </div>
-              <h3 class="card-title" style="font-size:19px;">学习笔记</h3>
-              <p class="card-desc">
-                一节一篇重点提纲，帮你快速理清核心概念和易混点，读完附一道随堂小测。
-              </p>
-              <div class="card-foot">
-                <span>覆盖第 1–24 章</span>
-                <span style="color:var(--brand);font-weight:600;">开始阅读 →</span>
-              </div>
-            </a>
-
-            <a href="/notes/" class="card card-link">
-              <div class="card-kicker">
-                <span class="badge badge-amber">难点讲透</span>
-                <span class="mono tabular">{meta.notes_count || 402} 篇</span>
-              </div>
-              <h3 class="card-title" style="font-size:19px;">教材改写版</h3>
-              <p class="card-desc">
-                觉得教材原话太拗口就看这套，用大白话和项目例子把生涩概念一步步讲明白。
-              </p>
-              <div class="card-foot">
-                <span>按小节拆解</span>
-                <span style="color:var(--brand);font-weight:600;">查看目录 →</span>
-              </div>
-            </a>
-          </div>
+  <section class="wrap home-essay-entry">
+    <a href="/exams/essays/" class="home-essay" aria-labelledby="home-essay-title">
+      <div>
+        <h2 id="home-essay-title">论文练习</h2>
+        <p>用高项论文专家批改初稿、对照改稿，复盘已交卷的新题。</p>
+      </div>
+      <LucideIcon name="chevron-right" size={18} />
+    </a>
+  </section>
+  <section class="wrap home-wechat" aria-label="微信入口">
+    <div class="home-wechat-grid">
+      <section class="home-wechat-entry" aria-labelledby="home-miniapp-title">
+        <div>
+          <h2 id="home-miniapp-title">微信小程序</h2>
+          <p>手机上读笔记、刷真题，登录后同步学习进度。</p>
         </div>
+        <img
+          src="/media/wechat-miniapp-qr.jpg"
+          width="430"
+          height="490"
+          alt="使用微信扫一扫，打开软考高项小程序"
+        />
       </section>
-
-      <!-- Exam Bank Modules -->
-      <section class="section-block" style="padding-top:0;">
-        <div class="wrap">
-          <div class="section-head">
-            <div>
-              <h2 class="section-title">题库与专题训练</h2>
-              <p class="section-sub">每道题都标了教材页码和解析，不用自己到处翻书找依据</p>
-            </div>
-            <a href="/exams/" class="btn btn-secondary btn-sm">全部题库</a>
-          </div>
-
-          <div class="grid-3">
-            <a href="/learn/" class="card card-link">
-              <div class="card-kicker">
-                <span class="badge badge-brand">边学边练</span>
-                <span class="mono">第 1–24 章</span>
-              </div>
-              <h3 class="card-title">章节同步练习</h3>
-              <p class="card-desc">读完一章练一章，马上检验有没有真学会。</p>
-              <div class="card-foot"><span>真题 + 原创题</span><span style="color:var(--brand);">去练习 →</span></div>
-            </a>
-
-            <a href="/exams/" class="card card-link">
-              <div class="card-kicker">
-                <span class="badge badge-brand">上午选择题</span>
-                <span class="mono tabular">{meta.general_count || 686} 题</span>
-              </div>
-              <h3 class="card-title">2023–2026 历年真题</h3>
-              <p class="card-desc">近 11 批考试真题按卷练习，逐题配解析和页码。</p>
-              <div class="card-foot"><span>共 11 套试卷</span><span style="color:var(--brand);">选试卷 →</span></div>
-            </a>
-
-            <a href="/exams/cases/" class="card card-link">
-              <div class="card-kicker">
-                <span class="badge badge-amber">下午问答题</span>
-                <span class="mono tabular">{meta.case_count || 33} 题</span>
-              </div>
-              <h3 class="card-title">下午案例分析</h3>
-              <p class="card-desc">先在网页上写答题要点，再展开参考答案逐条对照。</p>
-              <div class="card-foot"><span>登录后自动存草稿</span><span style="color:var(--brand);">练案例 →</span></div>
-            </a>
-
-            <a href="/exams/calculations/" class="card card-link">
-              <div class="card-kicker">
-                <span class="badge badge-ok">必拿分项</span>
-                <span class="mono tabular">{meta.calc_topic_count || 10} 专题</span>
-              </div>
-              <h3 class="card-title">计算题专题</h3>
-              <p class="card-desc">把挣值、关键路径等常考计算拆成固定解题步骤。</p>
-              <div class="card-foot"><span>附公式与例题</span><span style="color:var(--brand);">学计算 →</span></div>
-            </a>
-
-            <a href="/exams/original/" class="card card-link">
-              <div class="card-kicker">
-                <span class="badge badge-muted">查漏补缺</span>
-                <span class="mono tabular">{meta.original_count || 192} 题</span>
-              </div>
-              <h3 class="card-title">24 章原创练习</h3>
-              <p class="card-desc">每章 8 道易错辨析题，测测是背熟了答案还是真懂了。</p>
-              <div class="card-foot"><span>每题附排除解析</span><span style="color:var(--brand);">去自测 →</span></div>
-            </a>
-
-            <a href="/exams/supplement/" class="card card-link">
-              <div class="card-kicker">
-                <span class="badge badge-err">考前补充</span>
-                <span class="mono tabular">{meta.supplement_count || 28} 考点</span>
-              </div>
-              <h3 class="card-title">超纲新题与课后题</h3>
-              <p class="card-desc">汇总教材外的新法规政策真题，附教材课后题答案核对。</p>
-              <div class="card-foot"><span>附官方原文链接</span><span style="color:var(--brand);">去看看 →</span></div>
-            </a>
-          </div>
+      <section class="home-wechat-entry" aria-labelledby="home-official-account-title">
+        <div>
+          <h2 id="home-official-account-title">微信公众号</h2>
+          <p>关注「信息系统项目管理师」，获取备考内容更新。</p>
         </div>
+        <img
+          src="/media/wechat-official-account-qr.jpg"
+          width="430"
+          height="430"
+          alt="使用微信扫一扫，关注信息系统项目管理师公众号"
+        />
       </section>
-
-      <!-- 24-Chapter Knowledge Map -->
-      <section class="section-block" style="padding-top:0;">
-        <div class="wrap">
-          <div class="section-head">
-            <div>
-              <h2 class="section-title">24 章目录速查</h2>
-              <p class="section-sub">点任意一章，直接做本章练习或看对应笔记</p>
-            </div>
-          </div>
-          <div class="grid-4">
-            {chapters.map((ch) => (
-              <a href={`/learn/?chapter=${ch.code}`} class="card card-link" style="padding:14px 16px;">
-                <span class="mono tabular" style="font-size:12px;font-weight:700;color:var(--brand);">
-                  第 {ch.code} 章
-                </span>
-                <span style="font-size:14.5px;font-weight:600;margin-top:4px;color:var(--ink-primary);">
-                  {ch.title}
-                </span>
-              </a>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <!-- Editorial Blog -->
-      {blogs.length > 0 && (
-        <section class="section-block" style="padding-top:0;">
-          <div class="wrap">
-            <div class="section-head">
-              <div>
-                <h2 class="section-title">博客</h2>
-                <p class="section-sub">网站更新记录与备考经验</p>
-              </div>
-              <a href="/blog/" class="btn btn-secondary btn-sm">全部文章</a>
-            </div>
-            <div class="grid-2">
-              {blogs.map((post) => (
-                <a href={`/blog/${post.slug}/`} class="card card-link">
-                  <div class="card-kicker">
-                    <span class="badge badge-brand">博客</span>
-                    <span class="mono">{post.published_date}</span>
-                  </div>
-                  <h3 class="card-title">{post.title}</h3>
-                  <p class="card-desc">{post.summary}</p>
-                </a>
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
-      <!-- Open-Source Declaration -->
-      <section class="section-block" style="padding-top:0;">
-        <div class="wrap">
-          <div
-            class="card"
-            style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:16px;padding:20px 22px;"
-          >
-            <div style="display:flex;align-items:flex-start;gap:14px;max-width:680px;">
-              <div
-                style="width:40px;height:40px;border-radius:12px;background:var(--bg-subtle);border:1px solid var(--border-hairline);display:grid;place-items:center;flex-shrink:0;color:var(--ink-primary);"
-                aria-hidden="true"
-              >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
-                </svg>
-              </div>
-              <div>
-                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
-                  <strong style="font-size:15.5px;color:var(--ink-primary);">本站代码已在 GitHub 开源</strong>
-                  <span class="badge badge-brand" style="font-size:11.5px;">MIT License</span>
-                </div>
-                <p style="margin:0;font-size:13.5px;line-height:1.6;color:var(--ink-muted);">
-                  rkgx.cc 基于 Astro 5 + Preact + Hono + Cloudflare Workers / D1 构建，遵循 MIT 协议完全开源（源码不含受版权保护的教材与真题原稿）。欢迎下载源码、Star、提 Issue 或参与共建。
-                </p>
-              </div>
-            </div>
-            <a
-              href="https://github.com/bluexp/rkgx"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="btn btn-secondary btn-sm"
-              style="white-space:nowrap;"
-            >
-              查看 GitHub 源码 →
-            </a>
-          </div>
-        </div>
-      </section>
-    </Fragment>
-  )}
+    </div>
+  </section>
 </BaseLayout>
 
 <style>
+  @media (min-width: 860px) {
+    .home-essay-entry {
+      display: none;
+    }
+  }
+
+  .home-essay {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding-block: 18px;
+    border-top: 1px solid var(--border-hairline);
+    color: var(--brand);
+    text-decoration: none;
+  }
+
+  .home-essay h2 {
+    margin: 0;
+    font-size: 19px;
+  }
+
+  .home-essay p {
+    margin: 6px 0 0;
+    color: var(--ink-secondary);
+    font-size: 14px;
+  }
+
+  .home-essay:hover h2,
+  .home-essay:focus-visible h2 {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  .home-wechat-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+    padding-block: 16px 24px;
+    border-top: 1px solid var(--border-hairline);
+  }
+
+  .home-wechat-entry {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 140px;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .home-wechat-entry + .home-wechat-entry {
+    padding-inline-start: 24px;
+    border-inline-start: 1px solid var(--border-hairline);
+  }
+
+  .home-wechat h2 {
+    margin: 0;
+    color: var(--ink-primary);
+    font-size: 19px;
+  }
+
+  .home-wechat p {
+    margin: 6px 0 0;
+    color: var(--ink-secondary);
+    font-size: 14px;
+  }
+
+  .home-wechat img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  @media (max-width: 720px) {
+    .home-wechat-grid {
+      grid-template-columns: 1fr;
+      gap: 16px;
+    }
+
+    .home-wechat-entry + .home-wechat-entry {
+      padding-inline-start: 0;
+      border-inline-start: 0;
+      padding-top: 16px;
+      border-top: 1px solid var(--border-hairline);
+    }
+  }
+
+  /* ==========================================================================
+     1-Screen Personal Workspace (Logged-In Home · Editorial Open-Canvas)
+     ========================================================================== */
+  .uh-stage {
+    position: relative;
+    width: 100%;
+    padding-block: clamp(16px, 3.6vh, 40px);
+    overflow: hidden;
+  }
+
+  .uh-stage::after {
+    content: "";
+    position: absolute;
+    top: -16%;
+    right: 4%;
+    width: min(520px, 50vw);
+    height: min(420px, 50vh);
+    background: radial-gradient(circle, var(--brand-soft) 0%, transparent 70%);
+    opacity: 0.65;
+    pointer-events: none;
+  }
+
+  .uh-wrap {
+    position: relative;
+    z-index: 1;
+  }
+
+  .uh-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.06fr) minmax(0, 0.94fr);
+    gap: clamp(32px, 5vw, 72px);
+    align-items: center;
+  }
+
+  .uh-kicker {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink-muted);
+    margin-bottom: clamp(10px, 1.6vh, 14px);
+  }
+
+  .uh-rank-link {
+    color: var(--brand);
+    font-weight: 600;
+  }
+
+  .uh-rank-link:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .uh-title {
+    margin: 0 0 clamp(8px, 1.4vh, 12px);
+    font-size: clamp(30px, 3.6vw, 42px);
+    font-weight: 800;
+    line-height: 1.18;
+    letter-spacing: -0.03em;
+    color: var(--ink-primary);
+  }
+
+  .uh-sub {
+    margin: 0;
+    font-size: clamp(14px, 1.2vw, 15px);
+    line-height: 1.65;
+    color: var(--ink-secondary);
+    max-width: 44ch;
+  }
+
+  .uh-accent-line {
+    width: 32px;
+    height: 2px;
+    border-radius: 999px;
+    background: var(--brand);
+    margin: clamp(16px, 2.4vh, 24px) 0;
+  }
+
+  .uh-metrics {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+    margin-bottom: clamp(20px, 3vh, 28px);
+  }
+
+  .uh-m-col {
+    min-width: 0;
+  }
+
+  .uh-m-link:hover .uh-m-lbl {
+    color: var(--ink-primary);
+  }
+
+  .uh-m-val {
+    font-size: clamp(24px, 2.4vw, 30px);
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+    color: var(--ink-primary);
+    display: inline-flex;
+    align-items: baseline;
+  }
+
+  .uh-m-val.is-amber {
+    color: var(--accent-amber);
+  }
+
+  .uh-m-slash {
+    font-size: 0.65em;
+    font-weight: 400;
+    color: var(--ink-muted);
+    margin-inline: 2px;
+  }
+
+  .uh-m-subnum {
+    font-size: 0.65em;
+    font-weight: 600;
+    color: var(--ink-muted);
+  }
+
+  .uh-m-acc {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--brand);
+    margin-left: 5px;
+  }
+
+  .uh-m-lbl {
+    margin-top: 5px;
+    font-size: 12.5px;
+    color: var(--ink-muted);
+    white-space: nowrap;
+  }
+
+  .uh-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+  }
+
+  .uh-checkin-link {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--brand);
+    padding: 4px 2px;
+  }
+
+  .uh-checkin-link:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  /* Right Hairline Entry List */
+  .uh-list {
+    border-top: 1px solid var(--border-hairline);
+  }
+
+  .uh-row {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr) auto 16px;
+    align-items: center;
+    gap: 14px;
+    padding: clamp(14px, 2vh, 18px) 4px;
+    border-bottom: 1px solid var(--border-hairline);
+    transition: opacity 0.15s ease;
+  }
+
+  .uh-row:hover {
+    opacity: 0.72;
+  }
+
+  .uh-row:hover .uh-row-title {
+    color: var(--brand);
+  }
+
+  .uh-row-ic {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+
+  .uh-row-ic.is-brand {
+    background: var(--brand-soft);
+    color: var(--brand);
+  }
+
+  .uh-row-ic.is-amber {
+    background: var(--accent-amber-soft);
+    color: var(--accent-amber);
+  }
+
+  .uh-row-ic.is-muted {
+    background: var(--bg-subtle);
+    color: var(--ink-secondary);
+  }
+
+  .uh-row-body {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .uh-row-title {
+    font-size: 15.5px;
+    font-weight: 700;
+    color: var(--ink-primary);
+    line-height: 1.3;
+    transition: color 0.15s ease;
+  }
+
+  .uh-row-desc {
+    font-size: 12.5px;
+    color: var(--ink-muted);
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .uh-row-meta {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-muted);
+    white-space: nowrap;
+  }
+
+  @media (min-width: 860px) and (max-height: 720px) {
+    .uh-stage {
+      padding-block: 12px;
+    }
+
+    .uh-accent-line {
+      margin: 14px 0;
+    }
+
+    .uh-metrics {
+      margin-bottom: 18px;
+    }
+
+    .uh-row {
+      padding: 11px 4px;
+    }
+  }
+
+  @media (max-width: 859px) {
+    .uh-stage {
+      padding-block: 12px 10px;
+    }
+
+    .uh-grid {
+      grid-template-columns: 1fr;
+      gap: 18px;
+    }
+
+    .uh-kicker {
+      font-size: 11.5px;
+      margin-bottom: 8px;
+    }
+
+    .uh-title {
+      font-size: clamp(24px, 6.6vw, 30px);
+      margin-bottom: 6px;
+    }
+
+    .uh-sub {
+      font-size: 13.5px;
+      line-height: 1.55;
+    }
+
+    .uh-accent-line {
+      margin: 12px 0;
+    }
+
+    .uh-metrics {
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .uh-m-val {
+      font-size: 21px;
+    }
+
+    .uh-m-lbl {
+      font-size: 11.5px;
+      margin-top: 3px;
+    }
+
+    .uh-row {
+      padding: 11px 2px;
+      gap: 11px;
+      grid-template-columns: 30px minmax(0, 1fr) auto 16px;
+    }
+
+    .uh-row-ic {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+    }
+
+    .uh-row-title {
+      font-size: 14.5px;
+    }
+
+    .uh-row-desc {
+      font-size: 12px;
+    }
+  }
+
+  @media (max-width: 430px) and (max-height: 680px) {
+    .uh-stage {
+      padding-block: 8px 6px;
+    }
+
+    .uh-accent-line {
+      display: none;
+    }
+
+    .uh-sub {
+      margin-bottom: 10px;
+    }
+
+    .uh-row {
+      padding: 9px 2px;
+    }
+
+    .uh-row-desc {
+      display: none;
+    }
+  }
+
   /* ==========================================================================
      1-Screen Editorial Landing (Guest Home)
      ========================================================================== */

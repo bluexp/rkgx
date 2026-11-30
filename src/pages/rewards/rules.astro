@@ -1,0 +1,160 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+
+const rules = [
+  {
+    title: "每日签到",
+    desc: "每连续签到满 7 天额外奖励 +20 分",
+    reward: "+10 分 / 天",
+  },
+  {
+    title: "学完笔记或改写版",
+    desc: "在文章底部点击「标记已学完」，每日上限 100 分",
+    reward: "+10 分 / 篇",
+  },
+  {
+    title: "独立作答客观题",
+    desc: "首次作答正确 +5 分，完成作答 +2 分，每日上限 150 分",
+    reward: "+5 / +2 分",
+  },
+  {
+    title: "通过到期错题复测",
+    desc: "完成次日或第 7 天到期的错题复测并答对",
+    reward: "+8 分 / 题",
+  },
+  {
+    title: "撰写下午案例要点",
+    desc: "在案例分析页输入不少于 30 字的解题要点",
+    reward: "+15 分 / 题",
+  },
+  {
+    title: "达成每日答题目标",
+    desc: "完成个人中心设定的每日题数后自动发放",
+    reward: "+20 分 / 天",
+  },
+];
+---
+
+<BaseLayout title="积分与 GX 币规则" activeNav="rewards">
+  <section class="wrap rules-wrap">
+    <div class="rules-back">
+      <a href="/rewards/">← 返回商城与积分</a>
+    </div>
+
+    <h1 class="rules-title">积分与 GX 币规则</h1>
+    <div class="rules-accent" aria-hidden="true"></div>
+
+    <div class="rules-block">
+      <h2>GX 币发放与用途</h2>
+      <p>
+        系统每天凌晨 <strong>01:00</strong> 自动结算前一日学习积分，<strong>当日积分超过 500 分且排名前 5 名</strong>的会员，每人自动获赠 <strong>1 枚 GX 币</strong>（同时发送站内信通知）。GX 币与学习积分均长期有效，可用于商城兑换资料或礼品。
+      </p>
+    </div>
+
+    <div class="rules-block">
+      <h2>学习积分获取标准</h2>
+      <div class="rules-list">
+        {rules.map((item) => (
+          <div class="rules-row">
+            <div class="rules-row-main">
+              <strong>{item.title}</strong>
+              <span>{item.desc}</span>
+            </div>
+            <div class="rules-row-val tabular">{item.reward}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .rules-wrap {
+    max-width: 720px;
+    padding-top: 24px;
+    padding-bottom: 52px;
+  }
+
+  .rules-back {
+    margin-bottom: 16px;
+    font-size: 13.5px;
+    color: var(--ink-muted);
+  }
+
+  .rules-back a:hover {
+    color: var(--brand);
+  }
+
+  .rules-title {
+    margin: 0;
+    font-size: clamp(24px, 3vw, 30px);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--ink-primary);
+  }
+
+  .rules-accent {
+    width: 32px;
+    height: 2px;
+    border-radius: 999px;
+    background: var(--brand);
+    margin: 14px 0 26px;
+  }
+
+  .rules-block {
+    margin-bottom: 30px;
+  }
+
+  .rules-block h2 {
+    margin: 0 0 10px;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--ink-primary);
+  }
+
+  .rules-block p {
+    margin: 0;
+    font-size: 14.5px;
+    line-height: 1.75;
+    color: var(--ink-secondary);
+  }
+
+  .rules-list {
+    border-top: 1px solid var(--border-hairline);
+  }
+
+  .rules-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 13px 2px;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+
+  .rules-row-main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .rules-row-main strong {
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--ink-primary);
+  }
+
+  .rules-row-main span {
+    font-size: 12.5px;
+    color: var(--ink-muted);
+    margin-top: 2px;
+  }
+
+  .rules-row-val {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--accent-amber);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+</style>

@@ -1,9 +1,10 @@
 import { defineMiddleware } from "astro:middleware";
 import { SESSION_COOKIE, getSessionUserWithRenewal, parseCookieHeader } from "@/lib/auth";
 import { getCachedContentStamp } from "@/lib/cache";
+import { ARTICLE_MEDIA_BUILD } from "@/lib/article-media";
 
 const PUBLIC_CACHEABLE_PREFIXES = ["/study/", "/notes/", "/blog/", "/exams/", "/learn/"];
-const ALLOWED_CACHE_PARAMS = ["chapter", "paper"];
+const ALLOWED_CACHE_PARAMS = ["chapter", "paper", "bank", "review"];
 
 function isPublicReadPage(pathname: string): boolean {
   if (pathname === "/") return true;
@@ -12,11 +13,25 @@ function isPublicReadPage(pathname: string): boolean {
 
 function buildNormalizedCacheUrl(url: URL, contentStamp: string): string {
   const normalized = new URL(url.origin + url.pathname);
+  const isOriginalIndex = url.pathname === "/exams/original/";
   for (const key of ALLOWED_CACHE_PARAMS) {
     const val = url.searchParams.get(key);
     if (val) normalized.searchParams.set(key, val);
   }
-  normalized.searchParams.set("__cv", contentStamp);
+  if (isOriginalIndex && url.searchParams.get("view") === "all") {
+    normalized.searchParams.set("view", "all");
+  }
+  if (url.pathname.startsWith("/exams/questions/") && url.searchParams.get("from") === "original") {
+    normalized.searchParams.set("from", "original");
+  }
+  if (url.pathname === "/exams/figures/") {
+    for (const key of ["figure", "question"]) {
+      const value = url.searchParams.get(key);
+      if (value && /^[a-z0-9-]{1,80}$/.test(value)) normalized.searchParams.set(key, value);
+    }
+  }
+  const article = /^\/(study|notes)\/(?:\d+|r-[0-9a-f]{16})\/$/.test(url.pathname);
+  normalized.searchParams.set("__cv", `${isOriginalIndex ? 4 : 3}:${contentStamp}${article ? `:${ARTICLE_MEDIA_BUILD}` : ""}`);
   return normalized.toString();
 }
 
@@ -47,6 +62,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
         hitHeaders.set("Cache-Control", "public, max-age=60, s-maxage=300, stale-while-revalidate=300");
         hitHeaders.set("Vary", "Cookie, Authorization");
         hitHeaders.set("X-RKGX-Cache", "HIT");
+        if (hitHeaders.get("Content-Type")?.includes("text/html")) hitHeaders.set("X-RKGX-Offline", "public");
         return new Response(cached.body, {
           status: cached.status,
           statusText: cached.statusText,
@@ -102,6 +118,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
     outHeaders.set("Cache-Control", "public, max-age=60, s-maxage=300, stale-while-revalidate=300");
     outHeaders.set("Vary", "Cookie, Authorization");
     outHeaders.set("X-RKGX-Cache", "MISS");
+    if (outHeaders.get("Content-Type")?.includes("text/html")) outHeaders.set("X-RKGX-Offline", "public");
     return new Response(bodyBuf, {
       status: response.status,
       statusText: response.statusText,

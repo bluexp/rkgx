@@ -7,6 +7,8 @@ dist/
 .env.*
 data/*.sql
 data/*.sqlite*
+public/__rkgx_article_assets*/
+src/lib/article-media-data.json
 scripts/__pycache__/
 *.pyc
 *.log

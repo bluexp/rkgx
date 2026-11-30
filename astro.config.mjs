@@ -8,7 +8,7 @@ export default defineConfig({
   site: "https://rkgx.cc",
   output: "server",
   prefetch: {
-    prefetchAll: true,
+    prefetchAll: false,
     defaultStrategy: "hover",
   },
   adapter: cloudflare({

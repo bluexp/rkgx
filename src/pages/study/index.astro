@@ -1,5 +1,6 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
+import { WEB_ARTICLE_PREVIEW_COUNT } from "@/lib/article-routes";
 import { formatVersionLabel, getCachedChapters, getCachedSiteMeta } from "@/lib/cache";
 
 const db = Astro.locals.runtime.env.DB_CONTENT;
@@ -12,14 +13,14 @@ const [chapters, meta, articlesRes] = await Promise.all([
   getCachedSiteMeta(db),
   (activeChapter
     ? db.prepare(
-        `SELECT slug, number, title, subject, summary, chapter_code, chapter_path, reading_time, version, published_url,
+        `SELECT route_slug AS slug, number, title, subject, summary, chapter_code, chapter_path, reading_time, version, published_url,
                 CASE WHEN length(trim(body_html)) > 0 THEN 1 ELSE 0 END AS has_body
-         FROM articles WHERE series = 'study' AND chapter_code = ? ORDER BY number`
+         FROM routed_articles WHERE series = 'study' AND chapter_code = ? ORDER BY number`
       ).bind(activeChapter)
     : db.prepare(
-        `SELECT slug, number, title, subject, summary, chapter_code, chapter_path, reading_time, version, published_url,
+        `SELECT route_slug AS slug, number, title, subject, summary, chapter_code, chapter_path, reading_time, version, published_url,
                 CASE WHEN length(trim(body_html)) > 0 THEN 1 ELSE 0 END AS has_body
-         FROM articles WHERE series = 'study' ORDER BY number`
+         FROM routed_articles WHERE series = 'study' ORDER BY number`
       )
   ).all<{
     slug: string;
@@ -69,7 +70,7 @@ const articles = articlesRes.results || [];
     <div class="grid-3">
       {articles.map((a) => {
         const hasBody = Boolean(a.has_body);
-        const locked = isGuest && a.number > 5;
+        const locked = isGuest && a.number > WEB_ARTICLE_PREVIEW_COUNT;
         const targetHref = hasBody ? `/study/${a.slug}/` : a.published_url || `/study/${a.slug}/`;
         const href = locked ? `/login/?next=${encodeURIComponent(`/study/${a.slug}/`)}` : targetHref;
         const external = !locked && !hasBody && Boolean(a.published_url);

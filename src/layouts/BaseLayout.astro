@@ -7,10 +7,11 @@ import { getCachedVersionLabel } from "@/lib/cache";
 interface Props {
   title: string;
   description?: string;
-  activeNav?: "home" | "study" | "notes" | "exams" | "review" | "blog" | "leaderboard" | "rewards" | "me";
+  activeNav?: "home" | "study" | "notes" | "exams" | "essays" | "review" | "blog" | "leaderboard" | "rewards" | "me";
   versionLabel?: string;
   compactHome?: boolean;
   hideMobileTabbar?: boolean;
+  wrapMobileHeader?: boolean;
 }
 
 const {
@@ -20,6 +21,7 @@ const {
   versionLabel: passedVersionLabel,
   compactHome = false,
   hideMobileTabbar = false,
+  wrapMobileHeader = false,
 } = Astro.props;
 
 const user = Astro.locals.user;
@@ -77,24 +79,28 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
       })();
     </script>
   </head>
-  <body class:list={{ "compact-home": compactHome }}>
+  <body class:list={{ "compact-home": compactHome, "wrap-mobile-header": wrapMobileHeader }}>
     <header class="site-header">
       <div class="wrap topbar">
         <a class="brand" href="/">
           <span class="brand-mark" aria-hidden="true">GX</span>
           <span class="brand-title">
-            <span>软考高项</span>
-            <span class="brand-sub mono">rkgx.cc</span>
+            <span>rkgx.cc</span>
+            <span class="brand-sub">软考高项</span>
           </span>
         </a>
 
         <nav class="desktop-nav" aria-label="主导航">
           <a class:list={["nav-link", { active: activeNav === "home" }]} href="/">首页</a>
-          <a class:list={["nav-link", { active: activeNav === "study" }]} href="/study/">学习笔记</a>
-          <a class:list={["nav-link", { active: activeNav === "notes" }]} href="/notes/">教材改写版</a>
+          <a class:list={["nav-link", { active: activeNav === "study" }]} href="/study/">笔记</a>
+          <a class:list={["nav-link", { active: activeNav === "notes" }]} href="/notes/">教材</a>
           <a class:list={["nav-link", { active: activeNav === "exams" }]} href="/exams/">题库</a>
-          <a class:list={["nav-link", { active: activeNav === "review" }]} href="/review/">错题复习</a>
-          <a class:list={["nav-link", { active: activeNav === "blog" }]} href="/blog/">博客</a>
+          <a class:list={["nav-link", { active: activeNav === "review" }]} href="/review/">复习</a>
+          <a
+            class:list={["nav-link", { active: activeNav === "essays" }]}
+            aria-current={activeNav === "essays" ? "page" : undefined}
+            href="/exams/essays/"
+          >论文</a>
           <a class:list={["nav-link", { active: activeNav === "leaderboard" }]} href="/leaderboard/">积分榜</a>
         </nav>
 
@@ -185,7 +191,7 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
           <a href="/blog/nine-years-journey/">关于本站</a>
           <a href="/blog/how-to-use-rkgx/">使用指南</a>
           <a href={feedbackHref}>问题反馈</a>
-          <a class="footer-mobile-link" href="/blog/">博客</a>
+          <a href="/blog/">博客</a>
           <a class="footer-mobile-link" href="/leaderboard/">积分榜</a>
         </nav>
       </div>
@@ -198,7 +204,7 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
           <LucideIcon name="book-open" size={20} />
           <span>学习</span>
         </a>
-        <a class:list={["tab-item", { active: activeNav === "exams" }]} href="/exams/">
+        <a class:list={["tab-item", { active: activeNav === "exams" || activeNav === "essays" }]} href="/exams/">
           <LucideIcon name="clipboard-check" size={20} />
           <span>题库</span>
         </a>

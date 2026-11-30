@@ -1,5 +1,6 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
+import { WEB_ARTICLE_PREVIEW_COUNT } from "@/lib/article-routes";
 import { formatVersionLabel, getCachedChapters, getCachedSiteMeta } from "@/lib/cache";
 
 const db = Astro.locals.runtime.env.DB_CONTENT;
@@ -12,12 +13,12 @@ const [chapters, meta, articlesRes] = await Promise.all([
   getCachedSiteMeta(db),
   (activeChapter === "all"
     ? db.prepare(
-        `SELECT slug, number, title, subject, summary, chapter_code, chapter_path, reading_time, version, published_url
-         FROM articles WHERE series = 'notes' ORDER BY number`
+        `SELECT route_slug AS slug, number, title, subject, summary, chapter_code, chapter_path, reading_time, version, published_url
+         FROM routed_articles WHERE series = 'notes' ORDER BY number`
       )
     : db.prepare(
-        `SELECT slug, number, title, subject, summary, chapter_code, chapter_path, reading_time, version, published_url
-         FROM articles WHERE series = 'notes' AND chapter_code = ? ORDER BY number`
+        `SELECT route_slug AS slug, number, title, subject, summary, chapter_code, chapter_path, reading_time, version, published_url
+         FROM routed_articles WHERE series = 'notes' AND chapter_code = ? ORDER BY number`
       ).bind(activeChapter)
   ).all<{
     slug: string;
@@ -67,7 +68,7 @@ const articles = articlesRes.results || [];
 
     <div class="grid-3">
       {articles.map((a) => {
-        const locked = isGuest && a.number > 5;
+        const locked = isGuest && a.number > WEB_ARTICLE_PREVIEW_COUNT;
         const href = locked ? `/login/?next=${encodeURIComponent(`/notes/${a.slug}/`)}` : `/notes/${a.slug}/`;
         return (
           <a href={href} class:list={["card card-link", { "card-locked": locked }]}>

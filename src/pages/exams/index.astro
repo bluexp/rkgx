@@ -1,11 +1,13 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
+import { FREE_QUESTION_LIMIT, getFreeGuestQuestionIds, questionStemPreview } from "@/lib/security";
 
 const db = Astro.locals.runtime.env.DB_CONTENT;
 const dbUser = Astro.locals.runtime.env.DB_USER;
 const user = Astro.locals.user;
 const isGuest = !user;
-const EXAM_FREE_LIMIT = 3;
+const freeIds = isGuest ? await getFreeGuestQuestionIds(db) : null;
+const EXAM_FREE_LIMIT = FREE_QUESTION_LIMIT;
 const activePaper = Astro.url.searchParams.get("paper") || "";
 
 const [papersRes, verRow] = await Promise.all([
@@ -67,8 +69,7 @@ if (activePaper) {
 const doneCount = paperQuestions.filter((q) => statusMap.has(q.id)).length;
 const okCount = paperQuestions.filter((q) => statusMap.get(q.id) === "ok").length;
 const nextUnanswered =
-  paperQuestions.find((q, idx) => !(isGuest && idx >= EXAM_FREE_LIMIT) && !statusMap.has(q.id)) ||
-  paperQuestions[0];
+  paperQuestions.find((q) => (!freeIds || freeIds.has(q.id)) && !statusMap.has(q.id));
 const pctDone = paperQuestions.length > 0 ? Math.round((doneCount / paperQuestions.length) * 100) : 0;
 const paperProgressStyle = `width:${pctDone}%;height:100%;border-radius:999px;background:var(--brand);transition:width 0.3s;`;
 
@@ -168,8 +169,8 @@ function paperTitle(p: { year: number; term: string; batch: number }) {
           )}
 
           <div>
-            {paperQuestions.map((q, idx) => {
-              const locked = isGuest && idx >= EXAM_FREE_LIMIT;
+            {paperQuestions.map((q) => {
+              const locked = freeIds !== null && !freeIds.has(q.id);
               const st = statusMap.get(q.id);
               const target = `/exams/questions/${q.id}/?paper=${activePaper}`;
               const href = locked ? `/login/?next=${encodeURIComponent(target)}` : target;
@@ -183,7 +184,7 @@ function paperTitle(p: { year: number; term: string; batch: number }) {
                   >
                     {locked ? "🔒" : String(q.source_number).padStart(2, "0")}
                   </span>
-                  <div class="q-row-stem">{q.stem}</div>
+                  <div class="q-row-stem">{locked || user ? questionStemPreview(q.stem) : q.stem}</div>
                   <div class="q-row-meta">
                     {!locked && !q.is_scorable && <span class="badge badge-amber">不计分</span>}
                     {q.section_code && <span class="badge badge-muted mono">{q.section_code}</span>}
@@ -219,8 +220,8 @@ function paperTitle(p: { year: number; term: string; batch: number }) {
           </div>
 
           <div class="q-sheet-grid">
-            {paperQuestions.map((q, idx) => {
-              const locked = isGuest && idx >= EXAM_FREE_LIMIT;
+            {paperQuestions.map((q) => {
+              const locked = freeIds !== null && !freeIds.has(q.id);
               const st = statusMap.get(q.id);
               const target = `/exams/questions/${q.id}/?paper=${activePaper}`;
               const href = locked ? `/login/?next=${encodeURIComponent(target)}` : target;

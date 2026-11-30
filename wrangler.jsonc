@@ -7,7 +7,8 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "not_found_handling": "404-page"
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/__rkgx_article_assets/*"]
   },
   "observability": {
     "enabled": true,
@@ -32,11 +33,18 @@
   "vars": {
     "SITE_ORIGIN": "https://rkgx.cc",
     "SITE_NAME": "软考高项 · rkgx.cc",
-    "CONTENT_VERSION": "2026.11.27 · 笔记1.0.3 / 改写1.0.3 / 题库1.0.1",
+    "CONTENT_VERSION": "2026.11.28 · 笔记1.0.4 / 改写1.0.3 / 题库1.0.1",
     // Set to "false" in production; "true" enables one-click local dev WeChat mock login
     "DEV_MOCK_WECHAT": "false",
     "WECHAT_OFFICIAL_ACCOUNT_NAME": "信息系统项目管理师"
   },
+  "ratelimits": [
+    {
+      "name": "CONTENT_IP_RATE_LIMIT",
+      "namespace_id": "81627401",
+      "simple": { "limit": 45, "period": 10 }
+    }
+  ],
   "d1_databases": [
     {
       "binding": "DB_CONTENT",
@@ -49,6 +57,12 @@
       "database_name": "rkgx-user",
       "database_id": "e18f39e1-aa23-44b6-b8c0-7b42a7b8afbe",
       "migrations_dir": "migrations/user"
+    },
+    {
+      "binding": "DB_EXPERT_UPDATES",
+      "database_name": "rkgx-expert-updates",
+      "database_id": "ff96f40d-f8e3-43a0-8fc7-04050d7fd501",
+      "migrations_dir": "migrations/expert-updates"
     }
   ],
   "r2_buckets": [

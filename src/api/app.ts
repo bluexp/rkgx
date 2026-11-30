@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import {
   OAUTH_STATE_COOKIE,
@@ -19,6 +20,7 @@ import {
   verifyPassword,
 } from "@/lib/auth";
 import { mpApp } from "./mp";
+import { articleBookmarkStateQuery, type ArticleBookmarkState } from "@/lib/bookmarks";
 import {
   POINT_RULES,
   awardPoints,
@@ -29,13 +31,54 @@ import {
 } from "@/lib/points";
 import { adjustUserGxCoins, settleDailyTop5GxCoins } from "@/lib/gx-coins";
 import { invalidateLocalContentCache } from "@/lib/cache";
+import {
+  checkContentScrapeGuard,
+  checkRateLimit,
+  escapeHtml,
+  contentLimitResponse,
+  MIN_ARTICLE_READING_SECONDS,
+  getClientIp,
+  isFreeGuestQuestion,
+  safeHref,
+  safeSnippetHtml,
+  questionStemPreview,
+  readWatermark,
+  userWatermark,
+  watermarkText,
+} from "@/lib/security";
+
+import { annotateLearningAnswer } from "@/lib/learning-concepts";
+
+const WX_POLL_COOKIE = "rkgx_wx_poll_";
+const WEBHOOK_PATH = "/api/v1/auth/wechat/mp-webhook";
+const MINIAPP_LOGIN_PATH = "/api/v1/auth/wechat/miniapp-login";
+const PASSWORD_LOGIN_PATH = "/api/v1/auth/password/login";
+const ATTEMPTS_PATH = "/api/v1/attempts";
+const MINIAPP_SESSION_WRITES = new Set([
+  "/api/v1/auth/logout",
+  "/api/v1/me/profile",
+  "/api/v1/me/credentials",
+  ATTEMPTS_PATH,
+  "/api/v1/attempts/mark-guessed",
+  "/api/v1/bookmarks/toggle",
+  "/api/v1/drafts",
+  "/api/v1/inbox/messages/read-all",
+  "/api/v1/points/checkin",
+  "/api/v1/points/read-complete",
+  "/api/v1/rewards/redeem",
+  "/api/v1/tickets",
+]);
+const ARTICLE_VIEW_PATH = /^\/api\/v1\/articles\/[^/]+\/view$/;
+const MESSAGE_READ_PATH = /^\/api\/v1\/inbox\/messages\/[^/]+\/read$/;
 
 type Bindings = {
   DB_CONTENT: D1Database;
   DB_USER: D1Database;
+  DB_EXPERT_UPDATES: D1Database;
   MEDIA_PUBLIC: R2Bucket;
   SITE_ORIGIN: string;
   CONTENT_VERSION: string;
+  SESSION_SECRET?: string;
   DEV_MOCK_WECHAT?: string;
   WECHAT_MP_APP_ID?: string;
   WECHAT_MP_APP_SECRET?: string;
@@ -47,6 +90,81 @@ type Bindings = {
 };
 
 const app = new Hono<{ Bindings: Bindings }>().basePath("/api");
+
+function isAccountSuspended(error: unknown): boolean {
+  return error instanceof Error && /\baccount_suspended\b/.test(error.message);
+}
+
+app.onError((error, c) => {
+  if (isAccountSuspended(error)) {
+    if (c.req.path === "/api/v1/auth/wechat/callback") {
+      return c.redirect("/login/?error=account_suspended");
+    }
+    return c.json({
+      status: "suspended",
+      error: "account_suspended",
+      message: "账号暂时停用，请在停用期结束后重新登录。",
+    }, 403);
+  }
+  if (error instanceof HTTPException) return error.getResponse();
+  console.error(error);
+  return c.text("Internal Server Error", 500);
+});
+
+function hasMiniappReferer(referer: string | undefined, appId: string | undefined) {
+  const id = appId?.trim();
+  if (!referer || !id) return false;
+  try {
+    const url = new URL(referer);
+    return url.origin === "https://servicewechat.com" && url.pathname.startsWith(`/${id}/`);
+  } catch {
+    return false;
+  }
+}
+
+// Native clients use bearer tokens. Browser writes must come from the site origin.
+app.use("*", async (c, next) => {
+  if (["GET", "HEAD", "OPTIONS"].includes(c.req.method)) return next();
+  const url = new URL(c.req.url);
+  if (url.pathname === WEBHOOK_PATH) return next();
+  const cookies = parseCookieHeader(c.req.header("cookie") || null);
+  if (c.req.method === "POST" && !cookies[SESSION_COOKIE]
+      && /^application\/json(?:\s*;|$)/i.test(c.req.header("content-type") || "")) {
+    // Login and guest view counting accept JSON independently of browser session cookies.
+    if (url.pathname === MINIAPP_LOGIN_PATH || ARTICLE_VIEW_PATH.test(url.pathname)) return next();
+    // Native password sign-in and guest attempts do not have an existing session token.
+    if ((url.pathname === PASSWORD_LOGIN_PATH || url.pathname === ATTEMPTS_PATH)
+        && hasMiniappReferer(c.req.header("referer"), c.env.WECHAT_MINIAPP_APP_ID)) return next();
+    // The allowed handlers authenticate the explicit token or apply the guest trial gate.
+    if ((MINIAPP_SESSION_WRITES.has(url.pathname) || MESSAGE_READ_PATH.test(url.pathname))
+        && extractSessionToken(null, c.req.header("authorization"))) return next();
+  }
+  const origin = c.req.header("origin");
+  const fetchSite = c.req.header("sec-fetch-site");
+  const siteOrigin = c.env.SITE_ORIGIN?.replace(/\/$/, "") || url.origin;
+  const allowedOrigin = (value: string) => value === url.origin || value === siteOrigin;
+  if (fetchSite === "cross-site" || (origin && !allowedOrigin(origin))) {
+    return c.json({ error: "csrf_rejected", message: "来源校验未通过" }, 403);
+  }
+  if (!origin && fetchSite !== "same-origin" && (cookies[SESSION_COOKIE] || url.pathname.startsWith("/api/v1/auth/wechat/code/"))) {
+    const referer = c.req.header("referer");
+    let refererOrigin = "";
+    try {
+      if (referer) refererOrigin = new URL(referer).origin;
+    } catch {}
+    if (!allowedOrigin(refererOrigin)) {
+      return c.json({ error: "csrf_rejected", message: "来源校验未通过" }, 403);
+    }
+  }
+  await next();
+});
+
+async function rateLimitLogin(db: D1Database, area: string, ip: string, account: string): Promise<boolean> {
+  if (!await checkRateLimit(db, `login:${area}:ip:${ip}`, 35, 300)) return false;
+  const accountHash = await sha256Hex(account.toLowerCase());
+  return checkRateLimit(db, `login:${area}:account:${accountHash}`, 10, 300);
+}
+
 app.route("/v1/mp", mpApp);
 
 // Health & content stats (reads synced versions live from site_meta)
@@ -223,60 +341,115 @@ app.get("/v1/auth/wechat/callback", async (c) => {
   return new Response(null, { status: 302, headers });
 });
 
-// Official Account 6-digit reply-code generator
+// Official Account 6-digit reply-code generator (bound to originating client via secret_hash)
 app.post("/v1/auth/wechat/code/create", async (c) => {
-  const bytes = new Uint8Array(4);
-  crypto.getRandomValues(bytes);
-  const num = ((bytes[0] << 16) | (bytes[1] << 8) | bytes[2]) % 900000 + 100000;
-  const code = String(num);
+  const ip = getClientIp(c.req);
+  if (!await checkRateLimit(c.env.DB_USER, `wx_code_create:${ip}`, 30, 300)) {
+    return c.json({ error: "rate_limited", message: "获取验证码过于频繁，请稍后再试" }, 429);
+  }
+
+  const pollSecret = randomHex(32);
+  const secretHash = await sha256Hex(pollSecret);
+  const nowIso = new Date().toISOString();
   const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
 
-  await c.env.DB_USER.prepare(
-    `INSERT OR REPLACE INTO wechat_login_codes (code, status, expires_at, created_at)
-     VALUES (?, 'pending', ?, datetime('now'))`
-  )
-    .bind(code, expiresAt)
-    .run();
+  let chosenCode = "";
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const bytes = new Uint8Array(4);
+    crypto.getRandomValues(bytes);
+    const num = (((bytes[0] << 16) | (bytes[1] << 8) | bytes[2]) % 900000) + 100000;
+    const candidate = String(num);
 
-  return c.json({ code, expiresAt, expiresInSeconds: 300 });
-});
-
-// Poll status of 6-digit Official Account reply-code
-app.post("/v1/auth/wechat/code/poll", async (c) => {
-  const body = await c.req.json<{ code?: string }>().catch(() => ({ code: "" }));
-  const code = (body.code || "").trim();
-  if (!/^\d{6}$/.test(code)) return c.json({ status: "invalid" }, 400);
-
-  const nowIso = new Date().toISOString();
-  const row = await c.env.DB_USER.prepare(
-    `SELECT code, status, openid, nickname, expires_at FROM wechat_login_codes WHERE code = ?`
-  )
-    .bind(code)
-    .first<{ code: string; status: string; openid: string | null; nickname: string | null; expires_at: string }>();
-
-  if (!row || row.expires_at <= nowIso) {
-    return c.json({ status: "expired" });
-  }
-  if (row.status === "pending") {
-    return c.json({ status: "pending" });
-  }
-  if (row.status === "verified" && row.openid) {
-    await c.env.DB_USER.prepare("UPDATE wechat_login_codes SET status = 'consumed' WHERE code = ?")
-      .bind(code)
+    await c.env.DB_USER.prepare("DELETE FROM wechat_login_codes WHERE code = ? AND expires_at <= ?")
+      .bind(candidate, nowIso)
       .run();
-    const { user, sessionToken } = await upsertWeChatUserAndCreateSession(c.env.DB_USER, {
-      provider: "mp_code",
-      openid: row.openid,
-      nickname: row.nickname || undefined,
-      userAgent: c.req.header("user-agent") || "",
-    });
-    const secure = new URL(c.req.url).protocol === "https:";
-    return new Response(JSON.stringify({ status: "authenticated", user }), {
+
+    const ins = await c.env.DB_USER.prepare(
+      `INSERT OR IGNORE INTO wechat_login_codes (code, secret_hash, status, expires_at, created_at)
+       VALUES (?, ?, 'pending', ?, datetime('now'))`
+    )
+      .bind(candidate, secretHash, expiresAt)
+      .run();
+
+    if ((ins.meta?.changes ?? 0) > 0) {
+      chosenCode = candidate;
+      break;
+    }
+  }
+
+  if (!chosenCode) {
+    return c.json({ error: "busy", message: "验证码生成繁忙，请重试" }, 503);
+  }
+
+  const secure = new URL(c.req.url).protocol === "https:";
+  const pollCookie = [
+    `${WX_POLL_COOKIE}${chosenCode}=${pollSecret}`,
+    "Path=/api/v1/auth/wechat/code",
+    "HttpOnly",
+    "SameSite=Lax",
+    "Max-Age=300",
+    ...(secure ? ["Secure"] : []),
+  ].join("; ");
+
+  return new Response(
+    JSON.stringify({ code: chosenCode, expiresAt, expiresInSeconds: 300 }),
+    {
       status: 200,
       headers: {
         "Content-Type": "application/json; charset=utf-8",
-        "Set-Cookie": buildSessionCookie(sessionToken, secure),
+        "Cache-Control": "no-store",
+        "Set-Cookie": pollCookie,
       },
+    }
+  );
+});
+
+// Poll status of 6-digit Official Account reply-code (requires matching client pollSecret)
+app.post("/v1/auth/wechat/code/poll", async (c) => {
+  const body = await c.req.json<{ code?: unknown }>().catch(() => ({ code: "" }));
+  const code = typeof body?.code === "string" ? body.code.trim() : "";
+  if (!/^\d{6}$/.test(code)) return c.json({ status: "invalid" }, 400);
+
+  const cookies = parseCookieHeader(c.req.header("cookie") || null);
+  const pollSecret = cookies[`${WX_POLL_COOKIE}${code}`] || "";
+  if (!/^[a-f0-9]{64}$/.test(pollSecret)) return c.json({ status: "invalid" }, 403);
+  const secretHash = await sha256Hex(pollSecret);
+  const nowIso = new Date().toISOString();
+  const row = await c.env.DB_USER.prepare(
+    "SELECT status FROM wechat_login_codes WHERE code = ? AND secret_hash = ? AND expires_at > ?"
+  ).bind(code, secretHash, nowIso).first<{ status: string }>();
+  if (!row) return c.json({ status: "expired" });
+  if (!await checkRateLimit(c.env.DB_USER, `wx_code_poll:${secretHash}`, 150, 300)) {
+    return c.json({ status: "rate_limited" }, 429, { "Retry-After": "300" });
+  }
+  if (row.status === "pending") return c.json({ status: "pending" });
+  if (row.status === "verified") {
+    const verified = await c.env.DB_USER.prepare(
+      `UPDATE wechat_login_codes SET status = 'consumed'
+       WHERE code = ? AND secret_hash = ? AND status = 'verified' AND expires_at > ? AND openid IS NOT NULL
+       RETURNING openid, nickname`
+    ).bind(code, secretHash, nowIso).first<{ openid: string; nickname: string | null }>();
+    if (!verified) return c.json({ status: "consumed" });
+
+    const { user, sessionToken } = await upsertWeChatUserAndCreateSession(c.env.DB_USER, {
+      provider: "mp_code",
+      openid: verified.openid,
+      nickname: verified.nickname || undefined,
+      userAgent: c.req.header("user-agent") || "",
+    });
+    const secure = new URL(c.req.url).protocol === "https:";
+    const headers = new Headers({
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+    });
+    headers.append("Set-Cookie", buildSessionCookie(sessionToken, secure));
+    headers.append(
+      "Set-Cookie",
+      `${WX_POLL_COOKIE}${code}=; Path=/api/v1/auth/wechat/code; HttpOnly; SameSite=Lax; Max-Age=0${secure ? "; Secure" : ""}`
+    );
+    return new Response(JSON.stringify({ status: "authenticated", user }), {
+      status: 200,
+      headers,
     });
   }
   return c.json({ status: "consumed" });
@@ -327,7 +500,13 @@ app.post("/v1/auth/wechat/mp-webhook", async (c) => {
 
   if (fromUser && toUser && msgType === "event" && eventType === "subscribe") {
     return buildWeChatTextReply(
-      `欢迎关注「信息系统项目管理师」，祝你高项备考顺利！\n\n免费在线自学站：${origin}\n包含 120 篇学习笔记、402 篇教材改写版、历年真题、下午案例分析与错题复习。\n\n【如何登录】\n打开 ${origin}/login/ ，把网页上显示的 6 位数字发到这里，网页就会自动登录。`
+      [
+        "欢迎关注「信息系统项目管理师」，祝你高项备考顺利！",
+        "【RKGX 自学站】RKGX 就是「软考高项」。学习功能永久免费，提供学习笔记、教材改写版、历年真题、案例分析、错题复习和 AI 论文修改。",
+        "【微信小程序】在微信搜索「rkgx」，或扫描网站首页二维码。使用同一微信账号登录，学习记录和积分在网站与小程序之间同步。",
+        `【网页版登录】打开 ${origin}/，点击右上角「登录」，把页面显示的 6 位数字发给本公众号，网页就会自动登录。`,
+        "【开源】网站源码采用 MIT 协议开源。\nhttps://github.com/bluexp/rkgx",
+      ].join("\n\n")
     );
   }
 
@@ -352,9 +531,9 @@ app.post("/v1/auth/wechat/mp-webhook", async (c) => {
     const res = await c.env.DB_USER.prepare(
       `UPDATE wechat_login_codes
        SET status = 'verified', openid = ?
-       WHERE code = ? AND status = 'pending' AND expires_at > datetime('now')`
+       WHERE code = ? AND status = 'pending' AND secret_hash <> '' AND expires_at > ?`
     )
-      .bind(fromUser, content)
+      .bind(fromUser, content, new Date().toISOString())
       .run();
 
     const reply =
@@ -400,7 +579,7 @@ app.post("/v1/auth/wechat/dev-login", async (c) => {
 // WeChat Mini Program One-Tap Login (wx.login code -> jscode2session)
 app.post("/v1/auth/wechat/miniapp-login", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { code?: string };
-  const code = (body.code || "").trim();
+  const code = typeof body?.code === "string" ? body.code.trim() : "";
   if (!code || code.length < 4) {
     return c.json({ error: "invalid_code", message: "缺少微信登录临时凭证 code" }, 400);
   }
@@ -411,8 +590,8 @@ app.post("/v1/auth/wechat/miniapp-login", async (c) => {
   if (!appId || !appSecret) {
     if (c.env.DEV_MOCK_WECHAT === "true") {
       const { user, sessionToken } = await upsertWeChatUserAndCreateSession(c.env.DB_USER, {
-        provider: "miniapp",
-        openid: `dev_mp_${code.slice(0, 16)}`,
+        provider: "mp_oauth",
+        openid: `miniapp:dev_mp_${code.slice(0, 16)}`,
         userAgent: c.req.header("user-agent") || "WeChatMiniProgram",
       });
       return c.json({ ok: true, token: sessionToken, user });
@@ -463,6 +642,7 @@ app.post("/v1/auth/wechat/miniapp-login", async (c) => {
 
     return c.json({ ok: true, token: sessionToken, user });
   } catch (err) {
+    if (isAccountSuspended(err)) throw err;
     const detail = err instanceof Error ? err.message : String(err);
     console.error("[miniapp-login] failed:", detail);
     return c.json({ error: "miniapp_login_error", message: `登录服务异常：${detail.slice(0, 120)}` }, 500);
@@ -584,7 +764,7 @@ app.post("/v1/attempts", async (c) => {
   }
   const input = parsed.data;
   const question = await c.env.DB_CONTENT.prepare(
-    `SELECT id, bank_type, chapter_code, section_code, answer, explanation,
+    `SELECT id, bank_type, paper_id, chapter_code, section_code, answer, explanation,
             textbook_print_page, is_scorable, review_status, content_version, sources_json
      FROM questions WHERE id = ? LIMIT 1`
   )
@@ -592,6 +772,7 @@ app.post("/v1/attempts", async (c) => {
     .first<{
       id: string;
       bank_type: string;
+      paper_id: string | null;
       chapter_code: string | null;
       section_code: string;
       answer: string;
@@ -605,11 +786,16 @@ app.post("/v1/attempts", async (c) => {
 
   if (!question) return c.json({ error: "question_not_found" }, 404);
 
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
+  if (!user && !await isFreeGuestQuestion(c.env.DB_CONTENT, question)) {
+    return c.json({ error: "login_required", message: "登录后查看本题解析。" }, 403);
+  }
+  const denial = await checkContentScrapeGuard(c.env.DB_USER, user, "question", question.id);
+  if (denial) return contentLimitResponse(denial, true);
+
   const normalizedSelected = input.selectedAnswer.trim().toUpperCase();
   const normalizedCorrect = question.answer.trim().toUpperCase();
   const isCorrect = question.is_scorable ? normalizedSelected === normalizedCorrect : true;
-
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   let persisted = false;
   let nextReviewDue: string | null = null;
   let pointsAwarded = 0;
@@ -732,13 +918,15 @@ app.post("/v1/attempts", async (c) => {
     }
   }
 
+  const explanation = watermarkText(question.explanation, await userWatermark(c.env.DB_USER, user?.id, c.env.SESSION_SECRET));
   return c.json({
     ok: true,
     persisted,
     isScorable: Boolean(question.is_scorable),
     isCorrect,
     correctAnswer: normalizedCorrect,
-    explanation: question.explanation,
+    explanation,
+    learningExplanationHtml: annotateLearningAnswer(explanation, question.id) || undefined,
     reviewStatus: question.review_status,
     textbookSection: question.section_code,
     textbookPrintPage: question.textbook_print_page,
@@ -805,6 +993,11 @@ app.post("/v1/drafts", async (c) => {
   if (!parsed.success) return c.json({ error: "invalid_payload" }, 400);
 
   const d = parsed.data;
+  if (d.targetType === "case") {
+    const item = await c.env.DB_CONTENT.prepare("SELECT parts_count FROM cases WHERE id = ?")
+      .bind(d.targetId).first<{ parts_count: number }>();
+    if (!item || d.partNo > item.parts_count) return c.json({ error: "案例或小问不存在。" }, 404);
+  }
   const nowIso = new Date().toISOString();
   await c.env.DB_USER.prepare(
     `INSERT INTO drafts (user_id, target_type, target_id, part_no, content, self_score, self_notes, updated_at)
@@ -820,7 +1013,7 @@ app.post("/v1/drafts", async (c) => {
 
   let pointsAwarded = 0;
   let pointsBalance = user.pointsBalance;
-  if (d.content.trim().length >= 30) {
+  if (d.targetType === "case" && d.content.trim().length >= 30) {
     const ptRes = await awardPoints(c.env.DB_USER, {
       userId: user.id,
       eventType: "case_draft",
@@ -846,52 +1039,76 @@ app.get("/v1/search", async (c) => {
     return c.json({ query: raw, results: [] });
   }
 
-  // Escape FTS5 phrase safely
-  const safeQuery = `"${raw.replace(/"/g, '""')}"`;
-
-  try {
-    let sql = `SELECT entity_type, entity_id, url, title, subtitle,
-                      snippet(search_index, 5, '<mark>', '</mark>', '…', 24) AS excerpt
+  // Search full text where available, but only return excerpts of public blog posts.
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
+  const actor = user?.id || getClientIp(c.req);
+  if (!await checkRateLimit(c.env.DB_USER, `search:${actor}`, 60, 60)) {
+    return c.json({ error: "rate_limited", message: "搜索过于频繁，请稍后再试。" }, 429, { "Retry-After": "60" });
+  }
+  const filter = ["study", "notes", "blog", "question", "case"].includes(typeFilter) ? typeFilter : "";
+  const phrase = `"${raw.replace(/"/g, '""')}"`;
+  const searchUrl = `CASE WHEN entity_type IN ('study', 'notes') THEN
+      '/' || entity_type || '/' || (SELECT route_slug FROM routed_articles WHERE id = entity_id) || '/'
+    ELSE url END AS url`;
+  const sql = `SELECT entity_type, entity_id, ${searchUrl}, title, subtitle,
+                      CASE WHEN entity_type = 'blog' THEN
+                        snippet(search_index, 5, '[[MARK_S]]', '[[MARK_E]]', '…', 24)
+                      ELSE '' END AS excerpt
                FROM search_index
-               WHERE search_index MATCH ?`;
-    const params: string[] = [safeQuery];
-    if (typeFilter && ["study", "notes", "blog", "question", "case"].includes(typeFilter)) {
-      sql += " AND entity_type = ?";
-      params.push(typeFilter);
-    }
-    sql += " LIMIT 30";
-
-    const rows = await c.env.DB_CONTENT.prepare(sql).bind(...params).all();
-    return c.json({ query: raw, results: rows.results || [] });
-  } catch {
-    // Fallback LIKE for 2-char Chinese queries (trigram requires >= 3 chars)
-    const like = `%${raw}%`;
-    const [artRows, qRows] = await Promise.all([
-      c.env.DB_CONTENT.prepare(
-        `SELECT series AS entity_type, id AS entity_id,
-                '/' || series || '/' || slug || '/' AS url,
-                title, chapter_path AS subtitle, substr(summary, 1, 90) AS excerpt
-         FROM articles WHERE title LIKE ? OR summary LIKE ? OR subject LIKE ? LIMIT 15`
-      )
-        .bind(like, like, like)
-        .all(),
-      c.env.DB_CONTENT.prepare(
-        `SELECT 'question' AS entity_type, id AS entity_id,
-                '/exams/questions/' || id || '/' AS url,
-                substr(stem, 1, 60) AS title,
-                source_label AS subtitle,
-                substr(explanation, 1, 90) AS excerpt
-         FROM questions WHERE stem LIKE ? OR explanation LIKE ? LIMIT 15`
-      )
-        .bind(like, like)
-        .all(),
-    ]);
+               WHERE search_index MATCH ? AND (? = '' OR entity_type = ?)
+                 AND (? = 1 OR entity_type = ?)
+               LIMIT 30`;
+  const pattern = `%${raw.replace(/[\\%_]/g, "\\$&")}%`;
+  const ftsQuery = user ? phrase : `{title subtitle} : ${phrase}`;
+  const db = c.env.DB_CONTENT;
+  const rows = raw.length >= 3
+    ? {
+        results: user
+          ? (await db.prepare(sql).bind(phrase, filter, filter, 1, "").all<SearchRow>()).results
+          : (await db.batch<SearchRow>([
+              db.prepare(sql).bind(phrase, filter, filter, 0, "blog"),
+              db.prepare(sql.replace("AND (? = 1 OR entity_type = ?)", "AND entity_type NOT IN ('blog', 'question')"))
+                .bind(ftsQuery, filter, filter),
+            ])).flatMap(({ results }) => results).slice(0, 30),
+      }
+    : await db.prepare(
+        `SELECT entity_type, entity_id, ${searchUrl}, title, subtitle, '' AS excerpt
+         FROM search_index
+         WHERE (title LIKE ? ESCAPE '\\' OR subtitle LIKE ? ESCAPE '\\')
+           AND (? = '' OR entity_type = ?) AND (? = 1 OR entity_type <> 'question')
+         LIMIT 30`
+      ).bind(pattern, pattern, filter, filter, user ? 1 : 0).all<SearchRow>();
+  const results = rows.results.map((row) => ({
+    ...row,
+    url: safeHref(row.url),
+    title: row.entity_type === "question" ? questionStemPreview(row.title) : row.title,
+    excerpt: safeSnippetHtml(row.excerpt || ""),
+  })).filter((row) => row.url);
+  if (hasMiniappReferer(c.req.header("referer"), c.env.WECHAT_MINIAPP_APP_ID)) {
     return c.json({
       query: raw,
-      results: [...(artRows.results || []), ...(qRows.results || [])],
+      results,
+      articles: results.filter(({ entity_type }) => entity_type === "study" || entity_type === "notes")
+        .map(({ entity_type, entity_id, title, url }) => ({
+          id: entity_id, series: entity_type, title, slug: url.split("/")[2],
+        })),
+      questions: results.filter(({ entity_type }) => entity_type === "question")
+        .map(({ entity_id, title, subtitle }) => ({ id: entity_id, stem: title, source_label: subtitle })),
+      cases: results.filter(({ entity_type }) => entity_type === "case")
+        .map(({ entity_id, title, subtitle }) => ({ id: entity_id, topic: title, label: subtitle })),
     });
   }
+  return c.json({ query: raw, results });
 });
+
+type SearchRow = {
+  entity_type: string;
+  entity_id: string;
+  url: string;
+  title: string;
+  subtitle: string;
+  excerpt: string;
+};
 
 // ============================================================
 // 4. Article Reading Stats & Errata Feedback
@@ -1022,6 +1239,21 @@ app.post("/v1/points/read-complete", async (c) => {
     .first<{ id: string; title: string; subject: string }>();
   if (!art) return c.json({ error: "article_not_found" }, 404);
 
+  const opened = await c.env.DB_USER.prepare(
+    `SELECT 1 FROM content_access_daily
+     WHERE actor_key = ? AND kind = 'article' AND entity_id = ?
+       AND biz_date >= ? AND created_at <= ? LIMIT 1`
+  ).bind(
+    `u:${user.id}`, art.id, beijingDate(new Date(Date.now() - 86_400_000)),
+    new Date(Date.now() - MIN_ARTICLE_READING_SECONDS * 1000).toISOString()
+  ).first();
+  if (!opened) {
+    return c.json({
+      error: "reading_time_required",
+      message: `请先打开正文并阅读至少 ${MIN_ARTICLE_READING_SECONDS} 秒，再标记已读。`,
+    }, 409);
+  }
+
   const res = await awardPoints(c.env.DB_USER, {
     userId: user.id,
     eventType: "read",
@@ -1121,6 +1353,9 @@ app.post("/v1/admin/login", async (c) => {
   const parsed = AdminLoginSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "请输入有效的管理员用户名与密码" }, 400);
 
+  if (!await rateLimitLogin(c.env.DB_USER, "admin", getClientIp(c.req), parsed.data.username)) {
+    return c.json({ error: "登录尝试过于频繁，请稍后再试。" }, 429, { "Retry-After": "300" });
+  }
   const row = await c.env.DB_USER.prepare(
     `SELECT a.username, a.user_id, a.password_hash, u.role, u.nickname
      FROM admin_accounts a
@@ -1168,16 +1403,46 @@ async function requireAdmin(c: { env: Bindings; req: { header: (k: string) => st
   return user;
 }
 
+app.post("/v1/admin/content-watermark/lookup", async (c) => {
+  if (!await requireAdmin(c)) return c.json({ error: "forbidden" }, 403);
+  const parsed = z.object({ sample: z.string().max(20_000) }).safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "请粘贴不超过 20,000 字符的文本。" }, 400);
+  const fingerprint = readWatermark(parsed.data.sample);
+  if (!fingerprint) return c.json({ error: "文本中未找到完整水印。" }, 404);
+  const account = await c.env.DB_USER.prepare(
+    "SELECT u.id, u.nickname FROM content_watermarks w JOIN users u ON u.id = w.user_id WHERE w.fingerprint = ?"
+  ).bind(fingerprint).first<{ id: string; nickname: string }>();
+  if (!account) return c.json({ error: "水印未匹配本站账号。" }, 404);
+  return c.json({ ok: true, account });
+});
+
 app.get("/v1/admin/overview", async (c) => {
   const admin = await requireAdmin(c);
   if (!admin) return c.json({ error: "forbidden" }, 403);
 
+  // Initial WeChat sign-in writes the same timestamp to the user and identity rows.
   const [usersRes, recentActivitiesRes, rewardsRes, redemptionsRes, errataRes, gxSettlementsRes, gxLedgerRes, statsRow] = await Promise.all([
     c.env.DB_USER.prepare(
-      `SELECT u.id, u.nickname, u.role, u.target_exam, u.points_balance, u.points_lifetime,
+      `WITH listed_users AS (
+         SELECT id FROM (SELECT id FROM users ORDER BY created_at DESC LIMIT 500)
+         UNION
+         SELECT user_id FROM user_suspensions WHERE suspended_until > unixepoch()
+       )
+       SELECT u.id, u.nickname, u.role, u.target_exam, u.points_balance, u.points_lifetime,
               u.gx_coins_balance, u.gx_coins_lifetime,
               u.checkin_streak, u.last_checkin_date, u.created_at,
+              s.started_at AS suspension_started_at, s.suspended_until AS suspension_until,
+              s.reason AS suspension_reason,
               (SELECT uc.login_id FROM user_credentials uc WHERE uc.user_id = u.id LIMIT 1) AS login_id,
+              (SELECT CASE WHEN COUNT(DISTINCT source) = 1 THEN MIN(source) ELSE 'unknown' END
+               FROM (
+                 SELECT CASE
+                          WHEN wi.provider = 'mp_oauth' AND substr(wi.openid, 1, 8) = 'miniapp:' THEN 'miniapp'
+                          ELSE wi.provider
+                        END AS source
+                 FROM wechat_identities wi
+                 WHERE wi.user_id = u.id AND wi.created_at = u.created_at
+               )) AS registration_source,
               (SELECT count(*) FROM wechat_identities wi WHERE wi.user_id = u.id) AS wechat_count,
               (SELECT MAX(wi.last_login_at) FROM wechat_identities wi WHERE wi.user_id = u.id) AS last_wechat_login,
               (SELECT MAX(s.created_at) FROM sessions s WHERE s.user_id = u.id) AS last_session_at,
@@ -1190,12 +1455,13 @@ app.get("/v1/admin/overview", async (c) => {
               (SELECT MAX(vl.created_at) FROM article_view_logs vl WHERE vl.user_id = u.id) AS last_view_at,
               (SELECT count(*) FROM bookmarks b WHERE b.user_id = u.id) AS bookmark_count,
               (SELECT count(*) FROM drafts d WHERE d.user_id = u.id) AS draft_count
-       FROM users u
-       ORDER BY u.created_at DESC
-       LIMIT 500`
+       FROM listed_users l JOIN users u ON u.id = l.id
+       LEFT JOIN user_suspensions s ON s.user_id = u.id AND s.suspended_until > unixepoch()
+       ORDER BY u.created_at DESC`
     ).all(),
     c.env.DB_USER.prepare(
       `SELECT * FROM (
+         SELECT * FROM (
          SELECT 'ledger' AS source, pl.id AS event_id, pl.user_id, u.nickname AS user_nickname,
                 pl.event_type AS kind, pl.title AS detail, pl.delta AS points_delta, pl.created_at
          FROM point_ledger pl
@@ -1211,7 +1477,9 @@ app.get("/v1/admin/overview", async (c) => {
          FROM article_view_logs vl
          LEFT JOIN users u ON u.id = vl.user_id
          WHERE vl.user_id IS NOT NULL
+         )
          UNION ALL
+         SELECT * FROM (
          SELECT 'register' AS source, 'reg-' || u.id AS event_id, u.id AS user_id, u.nickname AS user_nickname,
                 'register' AS kind, '新学员注册加入学习站' AS detail, 0 AS points_delta, u.created_at
          FROM users u
@@ -1221,6 +1489,22 @@ app.get("/v1/admin/overview", async (c) => {
                 'ticket' AS kind, '提交工单：' || t.subject AS detail, 0 AS points_delta, t.created_at
          FROM support_tickets t
          LEFT JOIN users u ON u.id = t.user_id
+         UNION ALL
+         SELECT 'security', 'limit:' || e.biz_date || ':' || e.user_id || ':' || e.kind || ':' || e.reason,
+                e.user_id, u.nickname, 'content_limit',
+                CASE WHEN e.reason = 'auto_suspension' THEN '检测到持续批量请求受限正文，自动停用 7 天'
+                  ELSE CASE e.kind WHEN 'article' THEN '文章' WHEN 'question' THEN '题目' ELSE '案例' END
+                    || CASE e.reason WHEN 'daily' THEN '达到单日访问额度' ELSE '达到分钟访问额度' END END,
+                0, e.created_at
+         FROM content_limit_events e JOIN users u ON u.id = e.user_id
+         UNION ALL
+         SELECT 'security', 'release:' || r.id, r.user_id, u.nickname, 'account_release',
+                '管理员 ' || COALESCE(a.nickname, r.released_by) || ' 解除停用（原停用原因：' || r.reason || '）',
+                0, r.released_at
+         FROM user_suspension_releases r
+         LEFT JOIN users u ON u.id = r.user_id
+         LEFT JOIN users a ON a.id = r.released_by
+         )
        )
        ORDER BY created_at DESC
        LIMIT 200`
@@ -1311,6 +1595,45 @@ app.post("/v1/admin/gx-coins/settle", async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { bizDate?: string };
   const result = await settleDailyTop5GxCoins(c.env.DB_USER, body.bizDate, "admin");
   return c.json({ ok: true, ...result });
+});
+
+const ReleaseSuspensionSchema = z.object({
+  startedAt: z.number().int().positive(),
+  suspendedUntil: z.number().int().positive(),
+});
+
+app.post("/v1/admin/users/:userId/unsuspend", async (c) => {
+  const admin = await requireAdmin(c);
+  if (!admin) return c.json({ error: "forbidden" }, 403);
+
+  const parsed = ReleaseSuspensionSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "invalid_suspension" }, 400);
+  const { startedAt, suspendedUntil } = parsed.data;
+  const userId = c.req.param("userId");
+  const releaseId = crypto.randomUUID();
+  const db = c.env.DB_USER;
+
+  // Record the reviewed suspension and clear its evidence in the same transaction.
+  const [release] = await db.batch([
+    db.prepare(
+      `INSERT INTO user_suspension_releases
+         (id, user_id, started_at, suspended_until, reason, source, released_by, released_at)
+       SELECT ?, user_id, started_at, suspended_until, reason, source, ?, ?
+       FROM user_suspensions
+       WHERE user_id = ? AND started_at = ? AND suspended_until = ? AND suspended_until > unixepoch()
+       RETURNING id`
+    ).bind(releaseId, admin.id, new Date().toISOString(), userId, startedAt, suspendedUntil),
+    db.prepare(
+      `DELETE FROM user_suspensions WHERE user_id = ?
+       AND EXISTS (SELECT 1 FROM user_suspension_releases WHERE id = ?)`
+    ).bind(userId, releaseId),
+    db.prepare(
+      `DELETE FROM article_limit_observations WHERE user_id = ?
+       AND EXISTS (SELECT 1 FROM user_suspension_releases WHERE id = ?)`
+    ).bind(userId, releaseId),
+  ]);
+  if (release.results.length === 0) return c.json({ error: "suspension_changed" }, 409);
+  return c.json({ ok: true });
 });
 
 app.post("/v1/admin/users/:userId/gx-coins", async (c) => {
@@ -1652,9 +1975,13 @@ app.post("/v1/admin/users/:userId/role", async (c) => {
   }
   const nowIso = new Date().toISOString();
   if (body.role) {
-    await c.env.DB_USER.prepare("UPDATE users SET role = ?, updated_at = ? WHERE id = ?")
-      .bind(body.role, nowIso, targetUserId)
-      .run();
+    await c.env.DB_USER.batch([
+      c.env.DB_USER.prepare(
+        "DELETE FROM sessions WHERE user_id = ? AND EXISTS (SELECT 1 FROM users WHERE id = ? AND role <> ?)"
+      ).bind(targetUserId, targetUserId, body.role),
+      c.env.DB_USER.prepare("UPDATE users SET role = ?, updated_at = ? WHERE id = ?")
+        .bind(body.role, nowIso, targetUserId),
+    ]);
   }
   if (body.nickname && body.nickname.trim()) {
     await c.env.DB_USER.prepare("UPDATE users SET nickname = ?, updated_at = ? WHERE id = ?")
@@ -1907,7 +2234,7 @@ app.get("/v1/inbox", async (c) => {
       }>(),
   ]);
 
-  const messages = msgsRes.results || [];
+  const messages = (msgsRes.results || []).map((message) => ({ ...message, link_url: safeHref(message.link_url) }));
   const tickets = ticketsRes.results || [];
   const unreadMessages = messages.filter((m) => !m.is_read).length;
   const unreadTickets = tickets.filter((t) => t.unread_by_user === 1).length;
@@ -1927,9 +2254,11 @@ app.post("/v1/inbox/messages/:id/read", async (c) => {
   const id = c.req.param("id");
   const nowIso = new Date().toISOString();
   await c.env.DB_USER.prepare(
-    "INSERT OR IGNORE INTO site_message_reads (message_id, user_id, read_at) VALUES (?, ?, ?)"
+    `INSERT OR IGNORE INTO site_message_reads (message_id, user_id, read_at)
+     SELECT id, ?1, ?2 FROM site_messages
+     WHERE id = ?3 AND is_published = 1 AND (recipient_user_id IS NULL OR recipient_user_id = ?1)`
   )
-    .bind(id, user.id, nowIso)
+    .bind(user.id, nowIso, id)
     .run();
   return c.json({ ok: true });
 });
@@ -2131,14 +2460,28 @@ app.get("/v1/admin/messages", async (c) => {
   const admin = await requireAdmin(c);
   if (!admin) return c.json({ error: "forbidden" }, 403);
 
+  const requestedScope = c.req.query("scope");
+  const scope = requestedScope === "broadcast" || requestedScope === "direct" ? requestedScope : "all";
   const res = await c.env.DB_USER.prepare(
-    `SELECT m.*, u.nickname AS recipient_nickname,
-            (SELECT count(*) FROM site_message_reads r WHERE r.message_id = m.id) AS read_count
-     FROM site_messages m
+    `WITH listed_messages AS (
+       SELECT * FROM site_messages
+       WHERE ?1 = 'all'
+          OR (?1 = 'broadcast' AND recipient_user_id IS NULL)
+          OR (?1 = 'direct' AND recipient_user_id IS NOT NULL)
+       ORDER BY is_pinned DESC, created_at DESC, id DESC
+       LIMIT 100
+     )
+     SELECT m.*, u.nickname AS recipient_nickname,
+            count(r.user_id) AS read_count,
+            count(CASE WHEN unixepoch(r.read_at) >= unixepoch('now', '-24 hours') THEN 1 END) AS read_count_24h,
+            datetime(max(unixepoch(r.read_at)), 'unixepoch') AS last_read_at
+     FROM listed_messages m
      LEFT JOIN users u ON u.id = m.recipient_user_id
-     ORDER BY m.is_pinned DESC, m.created_at DESC
-     LIMIT 100`
-  ).all();
+     LEFT JOIN site_message_reads r ON r.message_id = m.id
+       AND (m.recipient_user_id IS NULL OR r.user_id = m.recipient_user_id)
+     GROUP BY m.id
+     ORDER BY m.is_pinned DESC, m.created_at DESC, m.id DESC`
+  ).bind(scope).all();
 
   return c.json({ ok: true, messages: res.results || [] });
 });
@@ -2150,6 +2493,8 @@ app.post("/v1/admin/messages", async (c) => {
   if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message || "参数有误" }, 400);
 
   const d = parsed.data;
+  const link = safeHref(d.linkUrl);
+  if (d.linkUrl?.trim() && !link) return c.json({ error: "请输入有效的站内链接或 HTTP(S) 网址。" }, 400);
   const id = d.id?.trim() || `msg_${randomHex(8)}`;
   const recipientId = d.recipientUserId && d.recipientUserId.trim() ? d.recipientUserId.trim() : null;
   const nowIso = new Date().toISOString();
@@ -2175,7 +2520,7 @@ app.post("/v1/admin/messages", async (c) => {
       d.category,
       d.title,
       d.body,
-      d.linkUrl,
+      link,
       d.isPinned ? 1 : 0,
       d.isPublished ? 1 : 0,
       nowIso,
@@ -2247,7 +2592,7 @@ app.get("/v1/bookmarks", async (c) => {
   const [articlesMap, questionsMap, casesMap] = await Promise.all([
     articleIds.length > 0
       ? c.env.DB_CONTENT.prepare(
-          `SELECT id, series, slug, number, title, subject, chapter_path FROM articles WHERE id IN (${articleIds
+          `SELECT id, series, route_slug AS slug, number, title, subject, chapter_path FROM routed_articles WHERE id IN (${articleIds
             .map(() => "?")
             .join(",")})`
         )
@@ -2308,12 +2653,12 @@ app.get("/v1/bookmarks", async (c) => {
       if (r.entity_type === "question") {
         const q = questionsMap.get(r.entity_id);
         if (!q) return null;
-        const preview = q.stem.replace(/\s+/g, " ").slice(0, 68);
+        const preview = questionStemPreview(q.stem);
         return {
           entityType: "question" as const,
           entityId: r.entity_id,
           category: "question" as const,
-          title: preview + (q.stem.length > 68 ? "…" : ""),
+          title: preview,
           subtitle: `${q.source_label || q.question_type}${q.chapter_code ? ` · 第 ${q.chapter_code} 章` : ""}`,
           url: `/exams/questions/${q.id}/`,
           createdAt: r.created_at,
@@ -2349,27 +2694,29 @@ app.post("/v1/bookmarks/toggle", async (c) => {
   if (!parsed.success) return c.json({ error: "参数有误" }, 400);
   const { entityType, entityId } = parsed.data;
 
-  const existing = await c.env.DB_USER.prepare(
+  const dbUser = c.env.DB_USER;
+  const existing = await dbUser.prepare(
     "SELECT 1 FROM bookmarks WHERE user_id = ? AND entity_type = ? AND entity_id = ? LIMIT 1"
   )
     .bind(user.id, entityType, entityId)
     .first();
 
-  if (existing) {
-    await c.env.DB_USER.prepare(
-      "DELETE FROM bookmarks WHERE user_id = ? AND entity_type = ? AND entity_id = ?"
-    )
-      .bind(user.id, entityType, entityId)
-      .run();
-    return c.json({ ok: true, bookmarked: false });
+  const change = dbUser.prepare(existing
+    ? "DELETE FROM bookmarks WHERE user_id = ? AND entity_type = ? AND entity_id = ?"
+    : "INSERT OR IGNORE INTO bookmarks (user_id, entity_type, entity_id) VALUES (?, ?, ?)"
+  ).bind(user.id, entityType, entityId);
+
+  if (entityType === "article") {
+    const [, state] = await dbUser.batch<ArticleBookmarkState>([
+      change,
+      articleBookmarkStateQuery(dbUser, entityId, user.id),
+    ]);
+    const bookmark = state.results[0];
+    return c.json({ ok: true, bookmarked: Boolean(bookmark.bookmarked), bookmarkCount: bookmark.count });
   }
 
-  await c.env.DB_USER.prepare(
-    "INSERT OR IGNORE INTO bookmarks (user_id, entity_type, entity_id) VALUES (?, ?, ?)"
-  )
-    .bind(user.id, entityType, entityId)
-    .run();
-  return c.json({ ok: true, bookmarked: true });
+  await change.run();
+  return c.json({ ok: true, bookmarked: !existing });
 });
 
 // ============================================================
@@ -2406,6 +2753,9 @@ app.post("/v1/auth/password/login", async (c) => {
   }
   const { loginId, password } = parsed.data;
 
+  if (!await rateLimitLogin(c.env.DB_USER, "learner", getClientIp(c.req), loginId)) {
+    return c.json({ error: "登录尝试过于频繁，请稍后再试。" }, 429, { "Retry-After": "300" });
+  }
   const row = await c.env.DB_USER.prepare(
     `SELECT uc.user_id, uc.password_hash, u.nickname, u.avatar_url, u.role, u.target_exam, u.daily_goal,
             u.points_balance, u.points_lifetime, u.gx_coins_balance, u.gx_coins_lifetime,
@@ -2441,6 +2791,7 @@ app.post("/v1/auth/password/login", async (c) => {
     c.req.header("user-agent") || ""
   );
   const secure = new URL(c.req.url).protocol === "https:";
+  const miniapp = hasMiniappReferer(c.req.header("referer"), c.env.WECHAT_MINIAPP_APP_ID);
   return new Response(
     JSON.stringify({
       ok: true,
@@ -2464,7 +2815,7 @@ app.post("/v1/auth/password/login", async (c) => {
       status: 200,
       headers: {
         "Content-Type": "application/json; charset=utf-8",
-        "Set-Cookie": buildSessionCookie(sessionToken, secure),
+        ...(!miniapp ? { "Set-Cookie": buildSessionCookie(sessionToken, secure) } : {}),
       },
     }
   );
@@ -2514,16 +2865,19 @@ app.post("/v1/me/credentials", async (c) => {
 
   const passwordHash = await hashPassword(password);
   const nowIso = new Date().toISOString();
-  await c.env.DB_USER.prepare(
-    `INSERT INTO user_credentials (user_id, login_id, password_hash, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(user_id) DO UPDATE SET
-       login_id = excluded.login_id,
-       password_hash = excluded.password_hash,
-       updated_at = excluded.updated_at`
-  )
-    .bind(user.id, loginId, passwordHash, nowIso, nowIso)
-    .run();
+  const activeToken = extractSessionToken(c.req.header("cookie") || null, c.req.header("authorization") || null)!;
+  const activeHash = await sha256Hex(activeToken);
+  await c.env.DB_USER.batch([
+    c.env.DB_USER.prepare(
+      `INSERT INTO user_credentials (user_id, login_id, password_hash, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         login_id = excluded.login_id,
+         password_hash = excluded.password_hash,
+         updated_at = excluded.updated_at`
+    ).bind(user.id, loginId, passwordHash, nowIso, nowIso),
+    c.env.DB_USER.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?").bind(user.id, activeHash),
+  ]);
 
   return c.json({ ok: true, loginId });
 });

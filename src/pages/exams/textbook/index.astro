@@ -1,10 +1,12 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
+import { FREE_QUESTION_LIMIT, getFreeGuestQuestionIds, questionStemPreview } from "@/lib/security";
 
 const db = Astro.locals.runtime.env.DB_CONTENT;
 const user = Astro.locals.user;
 const isGuest = !user;
-const EXAM_FREE_LIMIT = 3;
+const freeIds = isGuest ? await getFreeGuestQuestionIds(db) : null;
+const EXAM_FREE_LIMIT = FREE_QUESTION_LIMIT;
 const activeChapter = Astro.url.searchParams.get("chapter") || "";
 const issuesOnly = Astro.url.searchParams.get("review") === "issues";
 
@@ -75,14 +77,14 @@ const STATUS_MAP: Record<string, { label: string; cls: string }> = {
 
     {isGuest && (
       <div class="guest-preview-bar">
-        <span>未登录仅可免费试看前 {EXAM_FREE_LIMIT} 道课后题，其余题目已置灰，微信免费登录后即可全部解锁。</span>
+        <span>未登录每章可免费试看前 {EXAM_FREE_LIMIT} 道课后题，其余题目已置灰，微信免费登录后即可全部解锁。</span>
         <a href="/login/?next=/exams/textbook/" class="btn btn-primary btn-sm">免费登录解锁 →</a>
       </div>
     )}
 
     <div class="q-list-card">
       {rows.map((q, idx) => {
-        const locked = isGuest && idx >= EXAM_FREE_LIMIT;
+        const locked = freeIds !== null && !freeIds.has(q.id);
         const st = STATUS_MAP[q.review_status] || { label: q.review_status, cls: "badge-muted" };
         const target = `/exams/questions/${q.id}/?chapter=${q.chapter_code}`;
         const href = locked ? `/login/?next=${encodeURIComponent(target)}` : target;
@@ -90,7 +92,7 @@ const STATUS_MAP: Record<string, { label: string; cls: string }> = {
           <a href={href} class:list={["q-row", { "is-locked": locked }]}>
             <span class="q-num">{locked ? "🔒" : String(idx + 1).padStart(2, "0")}</span>
             <div>
-              <div class="q-row-stem">{q.stem}</div>
+              <div class="q-row-stem">{locked || user ? questionStemPreview(q.stem) : q.stem}</div>
               <div style="font-size:11.5px;color:var(--ink-muted);margin-top:3px;">{q.source_label}</div>
             </div>
             <div class="q-row-meta">

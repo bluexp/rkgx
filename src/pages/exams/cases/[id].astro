@@ -1,5 +1,8 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
+import { checkContentScrapeGuard, contentLimitResponse, userWatermark, watermarkText } from "@/lib/security";
+import LearningConceptAssets from "@/components/LearningConceptAssets.astro";
+import { annotateLearningAnswer } from "@/lib/learning-concepts";
 import BookmarkButton from "@/components/BookmarkButton";
 import CaseWorkspace from "@/components/CaseWorkspace";
 import GuestUnlockGate from "@/components/GuestUnlockGate.astro";
@@ -45,6 +48,11 @@ if (!user) {
   const freeIds = new Set((freeRes.results || []).map((r) => r.id));
   isGuestLocked = !freeIds.has(item.id);
 }
+
+const denial = await checkContentScrapeGuard(dbUser, user, "case", item.id);
+if (denial) return contentLimitResponse(denial);
+const watermark = await userWatermark(dbUser, user?.id, Astro.locals.runtime.env.SESSION_SECRET);
+const answer = isGuestLocked ? "" : watermarkText(item.answer, watermark);
 
 const review = item.review_json
   ? (JSON.parse(item.review_json) as {
@@ -140,11 +148,13 @@ const review = item.review_json
             </section>
           )}
 
+          <LearningConceptAssets />
           <CaseWorkspace
             client:load
             caseId={item.id}
             partsCount={item.parts_count}
-            answer={item.answer}
+            answer={answer}
+            learningAnswerHtml={annotateLearningAnswer(answer, item.id)}
             isLoggedIn={Boolean(Astro.locals.user)}
           />
         </>

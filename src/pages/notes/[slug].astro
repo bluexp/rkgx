@@ -1,5 +1,11 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
+import { checkContentScrapeGuard, contentLimitResponse, userWatermark, watermarkHtml, watermarkText } from "@/lib/security";
+import LearningConceptAssets from "@/components/LearningConceptAssets.astro";
+import ArticleMedia from "@/components/ArticleMedia.astro";
+import { insertArticleMedia } from "@/lib/article-media";
+import { findRoutedArticle, isRetiredArticleNumber, MINI_ARTICLE_PREVIEW_COUNT, WEB_ARTICLE_PREVIEW_COUNT } from "@/lib/article-routes";
+import { annotateLearningArticle } from "@/lib/learning-concepts";
 import BookmarkButton from "@/components/BookmarkButton";
 import CompleteArticleButton from "@/components/CompleteArticleButton";
 import ArticleMetaBar from "@/components/ArticleMetaBar";
@@ -9,40 +15,22 @@ const db = Astro.locals.runtime.env.DB_CONTENT;
 const dbUser = Astro.locals.runtime.env.DB_USER;
 const user = Astro.locals.user;
 const rawSlug = Astro.params.slug || "";
-const num = Number.parseInt(rawSlug, 10);
+if (isRetiredArticleNumber(rawSlug)) {
+  return Astro.redirect("/notes/");
+}
+const article = await findRoutedArticle(db, "notes", rawSlug, false);
 
-const article = await db
-  .prepare("SELECT * FROM articles WHERE series = 'notes' AND (slug = ? OR number = ?) LIMIT 1")
-  .bind(rawSlug, Number.isNaN(num) ? -1 : num)
-  .first<{
-    id: string;
-    number: number;
-    slug: string;
-    title: string;
-    subject: string;
-    summary: string;
-    chapter_code: string;
-    chapter_path: string;
-    reading_time: string;
-    version: string;
-    published_url: string;
-    body_html: string;
-    practice_question: string;
-    practice_answer: string;
-    textbook_ref: string;
-  }>();
-
-if (!article) {
+if (!article || article.number === null) {
   return new Response(null, { status: 404 });
 }
 
 const [siblingsRes, prevNextRes] = await Promise.all([
   db
-    .prepare("SELECT slug, number, subject FROM articles WHERE series = 'notes' AND chapter_code = ? ORDER BY number")
+    .prepare("SELECT route_slug AS slug, number, subject FROM routed_articles WHERE series = 'notes' AND chapter_code = ? ORDER BY number")
     .bind(article.chapter_code)
     .all<{ slug: string; number: number; subject: string }>(),
   db
-    .prepare("SELECT slug, number, subject FROM articles WHERE series = 'notes' AND number IN (?, ?) ORDER BY number")
+    .prepare("SELECT route_slug AS slug, number, subject FROM routed_articles WHERE series = 'notes' AND number IN (?, ?) ORDER BY number")
     .bind(article.number - 1, article.number + 1)
     .all<{ slug: string; number: number; subject: string }>(),
 ]);
@@ -72,7 +60,13 @@ const [readDoneRow, bookmarkedRow, viewStatRow] = await Promise.all([
 const readDone = Boolean(readDoneRow);
 const isBookmarked = Boolean(bookmarkedRow);
 const initialViews = viewStatRow?.view_count ?? 0;
-const isGuestLocked = !user && article.number > 5;
+const isGuestLocked = !user && article.number > WEB_ARTICLE_PREVIEW_COUNT;
+const protectedRequest = article.number > MINI_ARTICLE_PREVIEW_COUNT && article.body_html ? Astro.request : undefined;
+const denial = await checkContentScrapeGuard(dbUser, user, "article", article.id, protectedRequest);
+if (denial) return contentLimitResponse(denial);
+const watermark = await userWatermark(dbUser, user?.id, Astro.locals.runtime.env.SESSION_SECRET);
+const content = isGuestLocked ? null : insertArticleMedia(
+  annotateLearningArticle(watermarkHtml(article.body_html, watermark), article.chapter_code || ""), article.id);
 ---
 
 <BaseLayout title={`${article.subject} · 教材改写版(${article.number})`} description={article.summary} activeNav="notes">
@@ -83,7 +77,7 @@ const isGuestLocked = !user && article.number > 5;
       </div>
       <ul class="toc-list" style="border-left:none;padding-left:0;">
         {siblings.map((s) => {
-          const sLocked = !user && s.number > 5;
+          const sLocked = !user && s.number > WEB_ARTICLE_PREVIEW_COUNT;
           return (
             <li>
               <a
@@ -144,9 +138,9 @@ const isGuestLocked = !user && article.number > 5;
 
       {article.summary && <p class="article-summary">{article.summary}</p>}
 
-      {isGuestLocked ? (
+      {!content ? (
         <GuestUnlockGate
-          nextUrl={`/notes/${article.slug}/`}
+          nextUrl={`/notes/${article.route_slug}/`}
           title={`第 ${article.number} 篇需登录后查看`}
           desc="未登录访客可免费试看前 5 篇教材改写版，微信免费登录后即可解锁全部 402 篇教材改写版。"
           backHref="/notes/"
@@ -154,7 +148,9 @@ const isGuestLocked = !user && article.number > 5;
         />
       ) : (
         <>
-          <div class="prose" set:html={article.body_html} />
+          <LearningConceptAssets />
+          <div class="prose" data-learning-content set:html={content.html} />
+          <ArticleMedia panels={content.panels} />
 
           {article.practice_question && (
             <section class="card" style="margin-top:28px;background:var(--bg-subtle);">
@@ -167,7 +163,7 @@ const isGuestLocked = !user && article.number > 5;
               {article.practice_answer && (
                 <details style="background:var(--bg-surface);padding:12px 16px;border-radius:10px;border:1px solid var(--border-hairline);">
                   <summary style="cursor:pointer;font-weight:600;color:var(--brand);">查看答案与解析</summary>
-                  <p style="margin:10px 0 0;font-size:14.5px;line-height:1.75;">{article.practice_answer}</p>
+                  <p style="margin:10px 0 0;font-size:14.5px;line-height:1.75;">{watermarkText(article.practice_answer, watermark)}</p>
                 </details>
               )}
             </section>

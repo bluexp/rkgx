@@ -5,7 +5,7 @@ Verifies:
 1. All public pages return HTTP 200 with real content (home, study, notes, blog, learn, exams, cases, calculations, supplement, figures, login)
 2. /textbook/ returns 404 (confirms textbook full text is strictly excluded from public site)
 3. /api/v1/health returns real D1 row counts
-4. /api/v1/search returns FTS5 search matches for Chinese keywords (e.g., 风险登记册)
+4. /api/v1/search returns guest-visible FTS5 matches for Chinese keywords
 5. Optional local dev WeChat mock login + idempotent attempt submission + spaced repetition review queue
 """
 
@@ -78,7 +78,8 @@ def run(base_url: str, test_dev_auth: bool = False) -> None:
         ("/exams/", "题库与专题训练"),
         ("/exams/questions/original-9-001/", "提交答案"),
         ("/exams/cases/", "下午案例分析"),
-        ("/exams/cases/2023-1-0-case-001/", "我的答题草稿"),
+        ("/exams/cases/2026-1-1-case-001/", "我的答题草稿"),
+        ("/exams/cases/2023-1-0-case-001/", "登录后查看完整案例与参考答案"),
         ("/exams/original/", "24 章原创练习"),
         ("/exams/textbook/", "教材课后题答案核对"),
         ("/exams/calculations/", "计算题 10 大专题"),
@@ -102,11 +103,14 @@ def run(base_url: str, test_dev_auth: bool = False) -> None:
     print("[PASS] /textbook/ strictly returns 404 (public boundary verified)")
 
     # 4. Chinese FTS5 search
-    st, search_body = get("/api/v1/search?q=" + urllib.parse.quote("风险登记册"))
+    st, search_body = get("/api/v1/search?q=" + urllib.parse.quote("信息系统"))
     assert st == 200
     sdata = json.loads(search_body)
-    assert len(sdata.get("results", [])) > 0, "Expected FTS5 results for 风险登记册"
-    print(f"[PASS] /api/v1/search?q=风险登记册 -> {len(sdata['results'])} results")
+    results = sdata.get("results", [])
+    assert results, "Expected guest-visible FTS5 results for 信息系统"
+    assert all(row["entity_type"] != "question" for row in results), "Guest search must hide questions"
+    assert all(row["entity_type"] == "blog" or not row["excerpt"] for row in results), "Guest excerpts are restricted to blog posts"
+    print(f"[PASS] /api/v1/search?q=信息系统 -> {len(results)} guest-visible results")
 
     # 5. Optional local dev WeChat auth + attempt + review queue cycle
     if test_dev_auth:

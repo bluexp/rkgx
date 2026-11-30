@@ -15,6 +15,7 @@ export type LucideName =
   | "user"
   | "sun"
   | "check"
+  | "chevron-right"
   | "chevron-up"
   | "chevron-down";
 
@@ -93,6 +94,9 @@ const PATHS: Record<LucideName, { fill?: string; stroke: string }> = {
   },
   check: {
     stroke: '<path d="M20 6 9 17l-5-5"/>',
+  },
+  "chevron-right": {
+    stroke: '<path d="m9 18 6-6-6-6"/>',
   },
   "chevron-up": {
     stroke: '<path d="m18 15-6-6-6 6"/>',

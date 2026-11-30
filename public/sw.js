@@ -1,4 +1,5 @@
-const CACHE_PAGES = "rkgx-reading-pages-v1";
+const CACHE_PAGES = "rkgx-reading-pages-v2";
+const LEGACY_PAGE_CACHE = "rkgx-reading-pages-v1";
 const CACHE_ASSETS = "rkgx-reading-assets-v1";
 
 const READING_PATH_PREFIXES = [
@@ -37,7 +38,7 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => k !== CACHE_PAGES && k !== CACHE_ASSETS)
+            .filter((k) => k === LEGACY_PAGE_CACHE)
             .map((k) => caches.delete(k))
         )
       )
@@ -47,10 +48,16 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
-  if (req.method !== "GET") return;
-
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (req.method === "POST" && url.pathname === "/api/v1/auth/logout") {
+    event.respondWith(fetch(req).then(async (response) => {
+      if (response.ok) await caches.delete(LEGACY_PAGE_CACHE).catch(() => {});
+      return response;
+    }));
+    return;
+  }
+  if (req.method !== "GET") return;
   if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/admin/") || url.pathname.startsWith("/login")) {
     return;
   }
@@ -83,7 +90,7 @@ self.addEventListener("fetch", (event) => {
       caches.open(CACHE_PAGES).then((cache) =>
         fetch(req)
           .then((res) => {
-            if (res && res.ok && !res.redirected && res.type === "basic") {
+            if (res.ok && !res.redirected && res.type === "basic" && res.headers.get("X-RKGX-Offline") === "public") {
               cache.put(req, res.clone()).catch(() => {});
             }
             return res;

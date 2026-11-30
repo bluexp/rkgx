@@ -15,6 +15,7 @@ const ERROR_TEXT: Record<string, string> = {
   invalid_state: "微信授权已过期，请重新登录。",
   wechat_not_configured: "请使用下方微信验证码登录。",
   wechat_token_failed: "登录验证失败，请稍后重试。",
+  account_suspended: "账号暂时停用，请在停用期结束后重新登录。",
 };
 
 export default function WeChatLoginCard({
@@ -33,7 +34,7 @@ export default function WeChatLoginCard({
   // WeChat 6-digit code state
   const [code, setCode] = useState<string | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number>(300);
-  const [pollStatus, setPollStatus] = useState<"loading" | "pending" | "expired" | "done" | "error">("loading");
+  const [pollStatus, setPollStatus] = useState<"loading" | "pending" | "expired" | "done" | "error" | "suspended">("loading");
   const [copied, setCopied] = useState(false);
 
   // Username/Email + Password state (login-only; bound by WeChat-verified learners in /me/)
@@ -97,8 +98,12 @@ export default function WeChatLoginCard({
         if (data.status === "authenticated") {
           setPollStatus("done");
           window.location.href = resetFlow ? "/me/?reset=1" : nextUrl || "/";
-        } else if (data.status === "expired") {
-          setPollStatus("expired");
+        } else if (data.status === "suspended") {
+          setPollStatus("suspended");
+        } else if (data.status === "expired" || data.status === "consumed") {
+          setPollStatus((status) => status === "suspended" ? status : "expired");
+        } else if (data.status === "rate_limited" || data.status === "invalid") {
+          setPollStatus("error");
         }
       } catch {}
     }, 2200);
@@ -127,9 +132,9 @@ export default function WeChatLoginCard({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ loginId: loginId.trim(), password }),
       });
-      const data = (await res.json()) as { ok?: boolean; error?: string };
+      const data = (await res.json()) as { ok?: boolean; error?: string; message?: string };
       if (!res.ok || !data.ok) {
-        setPwError(data.error || "账号或密码错误");
+        setPwError(data.message || data.error || "账号或密码错误");
         return;
       }
       window.location.href = nextUrl || "/";
@@ -157,6 +162,8 @@ export default function WeChatLoginCard({
   const mm = String(Math.floor(secondsLeft / 60));
   const ss = String(secondsLeft % 60).padStart(2, "0");
   const demoVisible = showDemo && tab === "wechat" && !oauthReady;
+  const authError = pollStatus === "suspended" ? ERROR_TEXT.account_suspended : errorCode && ERROR_TEXT[errorCode];
+  const canRefreshCode = pollStatus === "expired" || pollStatus === "error" || pollStatus === "suspended";
 
   return (
     <div
@@ -211,9 +218,9 @@ export default function WeChatLoginCard({
         </button>
       </div>
 
-      {errorCode && ERROR_TEXT[errorCode] && (
-        <div style="margin-bottom:16px;padding:10px 12px;border-radius:10px;background:var(--err-soft);color:var(--err);font-size:13px;">
-          {ERROR_TEXT[errorCode]}
+      {authError && (
+        <div role="alert" style="margin-bottom:16px;padding:10px 12px;border-radius:10px;background:var(--err-soft);color:var(--err);font-size:13px;">
+          {authError}
         </div>
       )}
 
@@ -261,13 +268,13 @@ export default function WeChatLoginCard({
                 <div
                   class="mono tabular"
                   style={`font-size:24px;font-weight:700;letter-spacing:0.18em;padding-left:4px;color:${
-                    pollStatus === "expired" || pollStatus === "error" ? "var(--ink-muted)" : "var(--wechat)"
+                    canRefreshCode ? "var(--ink-muted)" : "var(--wechat)"
                   };`}
                 >
                   {pollStatus === "loading" ? "······" : code || "------"}
                 </div>
 
-                {pollStatus === "expired" || pollStatus === "error" ? (
+                {canRefreshCode ? (
                   <button type="button" class="btn btn-wechat btn-sm" onClick={generateCode}>
                     刷新
                   </button>

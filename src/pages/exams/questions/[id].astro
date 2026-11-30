@@ -1,5 +1,7 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
+import { checkContentScrapeGuard, contentLimitResponse, isFreeGuestQuestion, userWatermark, watermarkText } from "@/lib/security";
+import LearningConceptAssets from "@/components/LearningConceptAssets.astro";
 import QuestionRunner, { type QuestionData, type QuestionPart } from "@/components/QuestionRunner";
 import GuestUnlockGate from "@/components/GuestUnlockGate.astro";
 
@@ -7,8 +9,6 @@ const db = Astro.locals.runtime.env.DB_CONTENT;
 const dbUser = Astro.locals.runtime.env.DB_USER;
 const user = Astro.locals.user;
 const qid = Astro.params.id || "";
-const paperParam = Astro.url.searchParams.get("paper") || "";
-const chapterParam = Astro.url.searchParams.get("chapter") || "";
 
 const row = await db
   .prepare("SELECT * FROM questions WHERE id = ? LIMIT 1")
@@ -35,6 +35,14 @@ const row = await db
 
 if (!row) return new Response(null, { status: 404 });
 
+const paperParam = Astro.url.searchParams.get("paper") === row.paper_id ? row.paper_id : null;
+const chapterParam = Astro.url.searchParams.get("chapter") === row.chapter_code ? row.chapter_code : null;
+const fromOriginalChapter = row.bank_type === "original" && chapterParam && Astro.url.searchParams.get("from") === "original";
+const isGuestLocked = !user && !await isFreeGuestQuestion(db, row);
+const denial = await checkContentScrapeGuard(dbUser, user, "question", row.id);
+if (denial) return contentLimitResponse(denial);
+const watermark = await userWatermark(dbUser, user?.id, Astro.locals.runtime.env.SESSION_SECRET);
+
 const isBookmarked = user
   ? Boolean(
       await dbUser
@@ -47,35 +55,31 @@ const isBookmarked = user
 // Compute prev/next within current paper or chapter context
 let prevUrl: string | null = null;
 let nextUrl: string | null = null;
-let positionInList = 0;
 
-if (paperParam || row.paper_id) {
+if (paperParam || (!chapterParam && row.paper_id)) {
   const pid = paperParam || row.paper_id!;
   const siblings = await db
-    .prepare("SELECT id FROM questions WHERE paper_id = ? ORDER BY source_number")
+    .prepare("SELECT id FROM questions WHERE paper_id = ? ORDER BY source_number, id")
     .bind(pid)
     .all<{ id: string }>();
   const ids = (siblings.results || []).map((x) => x.id);
   const idx = ids.indexOf(row.id);
-  positionInList = idx >= 0 ? idx : 0;
   if (idx > 0) prevUrl = `/exams/questions/${ids[idx - 1]}/?paper=${pid}`;
   if (idx >= 0 && idx < ids.length - 1) nextUrl = `/exams/questions/${ids[idx + 1]}/?paper=${pid}`;
 } else if (chapterParam || row.chapter_code) {
   const ch = chapterParam || row.chapter_code!;
+  const context = `?chapter=${encodeURIComponent(ch)}${fromOriginalChapter ? "&from=original" : ""}`;
   const siblings = await db
-    .prepare("SELECT id FROM questions WHERE chapter_code = ? AND bank_type = ? ORDER BY source_number")
+    .prepare("SELECT id FROM questions WHERE chapter_code = ? AND bank_type = ? ORDER BY source_number, id")
     .bind(ch, row.bank_type)
     .all<{ id: string }>();
   const ids = (siblings.results || []).map((x) => x.id);
   const idx = ids.indexOf(row.id);
-  positionInList = idx >= 0 ? idx : 0;
-  if (idx > 0) prevUrl = `/exams/questions/${ids[idx - 1]}/?chapter=${ch}`;
-  if (idx >= 0 && idx < ids.length - 1) nextUrl = `/exams/questions/${ids[idx + 1]}/?chapter=${ch}`;
+  if (idx > 0) prevUrl = `/exams/questions/${ids[idx - 1]}/${context}`;
+  if (idx >= 0 && idx < ids.length - 1) nextUrl = `/exams/questions/${ids[idx + 1]}/${context}`;
 }
 
-const isGuestLocked = !user && positionInList >= 3;
-
-const question: QuestionData = {
+const question: QuestionData | null = isGuestLocked ? null : {
   id: row.id,
   bankType: row.bank_type,
   chapterCode: row.chapter_code || "",
@@ -86,7 +90,7 @@ const question: QuestionData = {
   stem: row.stem,
   parts: JSON.parse(row.parts_json || "[]") as QuestionPart[],
   answer: row.answer,
-  explanation: row.explanation,
+  explanation: watermarkText(row.explanation, watermark),
   reviewStatus: row.review_status,
   isScorable: Boolean(row.is_scorable),
   stemTable: row.stem_table_json ? JSON.parse(row.stem_table_json) : null,
@@ -95,6 +99,8 @@ const question: QuestionData = {
 
 const backHref = paperParam
   ? `/exams/?paper=${paperParam}`
+  : fromOriginalChapter
+  ? `/exams/original/?chapter=${encodeURIComponent(chapterParam)}`
   : chapterParam
   ? `/learn/?chapter=${chapterParam}`
   : row.bank_type === "original"
@@ -105,12 +111,13 @@ const backHref = paperParam
 ---
 
 <BaseLayout title={`${row.source_label} · 在线练习`} activeNav="exams">
+  {question && <LearningConceptAssets />}
   <section class="wrap" style="padding:24px 18px 56px;max-width:860px;">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;gap:10px;flex-wrap:wrap;">
       <a href={backHref} class="btn btn-ghost btn-sm">← 返回列表</a>
     </div>
 
-    {isGuestLocked ? (
+    {!question ? (
       <GuestUnlockGate
         nextUrl={`${Astro.url.pathname}${Astro.url.search}`}
         title="登录后解锁全部题库与解析"

@@ -54,76 +54,41 @@ export async function awardPoints(
     dailyCap?: number;
   }
 ): Promise<AwardResult> {
-  const bizDate = beijingDate();
-
-  // Check if already claimed
-  const dup = await dbUser
-    .prepare("SELECT id FROM point_ledger WHERE user_id = ? AND event_key = ? LIMIT 1")
-    .bind(params.userId, params.eventKey)
-    .first<{ id: string }>();
-
-  const currentUser = await dbUser
-    .prepare("SELECT points_balance FROM users WHERE id = ?")
-    .bind(params.userId)
-    .first<{ points_balance: number }>();
-  const curBalance = currentUser?.points_balance ?? 0;
-
-  if (dup) {
-    return { awarded: 0, alreadyClaimed: true, capped: false, balance: curBalance, title: params.title };
-  }
-
-  // Enforce daily cap for repeatable categories
-  if (params.dailyCap) {
-    const todaySum = await dbUser
-      .prepare("SELECT COALESCE(SUM(delta), 0) AS total FROM point_ledger WHERE user_id = ? AND event_type = ? AND biz_date = ? AND delta > 0")
-      .bind(params.userId, params.eventType, bizDate)
-      .first<{ total: number }>();
-    const earnedToday = todaySum?.total ?? 0;
-    if (earnedToday >= params.dailyCap) {
-      return { awarded: 0, alreadyClaimed: false, capped: true, balance: curBalance, title: params.title };
-    }
-  }
-
+  const now = new Date();
+  const bizDate = beijingDate(now);
+  const nowIso = now.toISOString();
   const ledgerId = `pt_${randomHex(10)}`;
-  const nowIso = new Date().toISOString();
+  const cap = params.dailyCap ?? null;
+  const insert = dbUser.prepare(
+    `INSERT INTO point_ledger (id, user_id, event_type, event_key, delta, balance_after, title, biz_date, created_at)
+     SELECT ?, u.id, ?, ?, ?, u.points_balance + ?, ?, ?, ?
+     FROM users u
+     WHERE u.id = ? AND (? IS NULL OR ? + (
+       SELECT COALESCE(SUM(delta), 0) FROM point_ledger
+       WHERE user_id = u.id AND event_type = ? AND biz_date = ? AND delta > 0
+     ) <= ?)
+     ON CONFLICT(user_id, event_key) DO NOTHING`
+  ).bind(ledgerId, params.eventType, params.eventKey, params.points, params.points,
+    params.title, bizDate, nowIso, params.userId, cap, params.points, params.eventType, bizDate, cap);
+  const credit = dbUser.prepare(
+    `UPDATE users SET points_balance = points_balance + ?, points_lifetime = points_lifetime + ?, updated_at = ?
+     WHERE id = ? AND EXISTS (SELECT 1 FROM point_ledger WHERE id = ?)`
+  ).bind(params.points, params.points, nowIso, params.userId, ledgerId);
+  const read = dbUser.prepare(
+    `SELECT points_balance, EXISTS (SELECT 1 FROM point_ledger WHERE user_id = users.id AND event_key = ?) AS claimed
+     FROM users WHERE id = ?`
+  ).bind(params.eventKey, params.userId);
 
-  // Insert ledger atomically; if unique constraint fires concurrently, do not credit balance
-  const insertRes = await dbUser
-    .prepare(
-      `INSERT OR IGNORE INTO point_ledger (id, user_id, event_type, event_key, delta, balance_after, title, biz_date, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .bind(ledgerId, params.userId, params.eventType, params.eventKey, params.points, curBalance + params.points, params.title, bizDate, nowIso)
-    .run();
-
-  if ((insertRes.meta?.changes ?? 0) === 0) {
-    return { awarded: 0, alreadyClaimed: true, capped: false, balance: curBalance, title: params.title };
-  }
-
-  await dbUser
-    .prepare(
-      `UPDATE users
-       SET points_balance = points_balance + ?,
-           points_lifetime = points_lifetime + ?,
-           updated_at = ?
-       WHERE id = ?`
-    )
-    .bind(params.points, params.points, nowIso, params.userId)
-    .run();
-
-  const updated = await dbUser
-    .prepare("SELECT points_balance FROM users WHERE id = ?")
-    .bind(params.userId)
-    .first<{ points_balance: number }>();
-  const finalBalance = updated?.points_balance ?? curBalance + params.points;
-
-  // Keep balance_after accurate if concurrent requests ran
-  await dbUser
-    .prepare("UPDATE point_ledger SET balance_after = ? WHERE id = ?")
-    .bind(finalBalance, ledgerId)
-    .run();
-
-  return { awarded: params.points, alreadyClaimed: false, capped: false, balance: finalBalance, title: params.title };
+  const [result, , balanceResult] = await dbUser.batch<{ points_balance: number; claimed: number }>([insert, credit, read]);
+  const awarded = (result.meta.changes ?? 0) > 0 ? params.points : 0;
+  const current = balanceResult.results[0];
+  return {
+    awarded,
+    alreadyClaimed: !awarded && Boolean(current?.claimed),
+    capped: !awarded && Boolean(current) && !current.claimed && cap !== null,
+    balance: current?.points_balance ?? 0,
+    title: params.title,
+  };
 }
 
 export async function performDailyCheckin(dbUser: D1Database, userId: string): Promise<{

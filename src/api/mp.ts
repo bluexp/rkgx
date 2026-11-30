@@ -1,17 +1,31 @@
 import { Hono } from "hono";
 import { getSessionUser } from "@/lib/auth";
+import { findRoutedArticle, getMiniArticlePreviewIds, isRetiredArticleNumber, MINI_ARTICLE_PREVIEW_COUNT } from "@/lib/article-routes";
+import { articleBookmarkStateQuery, type ArticleBookmarkState } from "@/lib/bookmarks";
 import { formatVersionLabel, getCachedChapters, getCachedSiteMeta } from "@/lib/cache";
 import { beijingDate } from "@/lib/points";
+import { essayExpert } from "@/lib/essay-expert";
+import { essayPeriod, listEssayMaterials, readEssayMaterial } from "@/lib/essay-materials";
+import { readExpertVersionHistory } from "@/lib/expert-versions";
+import {
+  getOriginalPracticeChapters, getOriginalPracticeSectionNames, originalPracticeCategories,
+  originalPracticeSectionCode, originalPracticeStemPreview,
+} from "@/lib/original-practice";
+import {
+  checkContentScrapeGuard, contentLimitResponse, getFreeGuestQuestionIds,
+  isFreeGuestQuestion, questionStemPreview, userWatermark, watermarkHtml, watermarkText,
+} from "@/lib/security";
 
 export interface MpBindings {
   DB_CONTENT: D1Database;
   DB_USER: D1Database;
+  DB_EXPERT_UPDATES: D1Database;
   MEDIA_PUBLIC: R2Bucket;
   SITE_ORIGIN: string;
   CONTENT_VERSION: string;
+  SESSION_SECRET?: string;
 }
 
-const ARTICLE_GUEST_LIMIT = 5;
 const EXAM_GUEST_LIMIT = 3;
 
 export const mpApp = new Hono<{ Bindings: MpBindings }>();
@@ -27,6 +41,26 @@ function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
 
 function getUserFromRequest(dbUser: D1Database, req: { header: (name: string) => string | undefined }) {
   return getSessionUser(dbUser, req.header("cookie") || null, req.header("authorization") || null);
+}
+
+async function getChapterPracticeRecords(dbUser: D1Database, dbContent: D1Database, userId: string) {
+  const [chapters, counts] = await Promise.all([
+    getCachedChapters(dbContent),
+    dbUser.prepare(
+      `SELECT chapter_code, count(*) AS total,
+              sum(CASE WHEN is_correct = 1 THEN 1 ELSE 0 END) AS correct
+       FROM attempts WHERE user_id = ? AND chapter_code <> ''
+       GROUP BY chapter_code ORDER BY CAST(chapter_code AS INTEGER)`
+    ).bind(userId).all<{ chapter_code: string; total: number; correct: number }>(),
+  ]);
+  const titles = new Map(chapters.map(({ code, title }) => [code, title]));
+  return counts.results.map(({ chapter_code, total, correct }) => ({
+    chapterCode: chapter_code,
+    title: titles.get(chapter_code) || "",
+    total,
+    correct,
+    rate: total > 0 ? Math.round((correct / total) * 100) : 0,
+  }));
 }
 
 // ============================================================
@@ -69,11 +103,12 @@ mpApp.get("/home", async (c) => {
     checkedInToday: boolean;
     unreadInboxCount: number;
     recentViews: Array<{ articleId: string; series: string; title: string; slug: string }>;
+    byChapter: Awaited<ReturnType<typeof getChapterPracticeRecords>>;
   } | null = null;
 
   if (user) {
     const todayUtcStart = new Date(`${today}T00:00:00+08:00`).toISOString();
-    const [due, att, todayAtt, readDone, todayPts, recentViewsRes, unreadRow] = await Promise.all([
+    const [due, att, todayAtt, readDone, todayPts, recentViewsRes, unreadRow, byChapter] = await Promise.all([
       dbUser
         .prepare("SELECT count(*) AS cnt FROM review_queue WHERE user_id = ? AND stage < 3 AND due_at <= datetime('now')")
         .bind(user.id)
@@ -119,6 +154,7 @@ mpApp.get("/home", async (c) => {
         .bind(user.id, user.id, user.id)
         .first<{ cnt: number }>()
         .catch(() => ({ cnt: 0 })),
+      getChapterPracticeRecords(dbUser, db, user.id).catch(() => []),
     ]);
 
     const userAttemptCount = att?.cnt ?? 0;
@@ -148,7 +184,7 @@ mpApp.get("/home", async (c) => {
     if (rawViews.length > 0) {
       const placeholders = rawViews.map(() => "?").join(",");
       const slugRows = await db
-        .prepare(`SELECT id, series, slug FROM articles WHERE id IN (${placeholders})`)
+        .prepare(`SELECT id, series, route_slug AS slug FROM routed_articles WHERE id IN (${placeholders})`)
         .bind(...rawViews.map((v) => v.article_id))
         .all<{ id: string; series: string; slug: string }>();
       const slugMap = new Map((slugRows.results || []).map((r) => [r.id, r]));
@@ -174,6 +210,7 @@ mpApp.get("/home", async (c) => {
       checkedInToday: user.lastCheckinDate === today,
       unreadInboxCount: unreadRow?.cnt ?? 0,
       recentViews,
+      byChapter,
     };
   }
 
@@ -219,26 +256,18 @@ mpApp.get("/articles", async (c) => {
   const user = await getUserFromRequest(c.env.DB_USER, c.req);
   const isGuestRestricted = !user && (series === "study" || series === "notes");
 
-  // Determine globally free slugs for guests (first 5 in series)
-  let freeSlugs: Set<string> | null = null;
-  if (isGuestRestricted) {
-    const freeRes = await db
-      .prepare("SELECT slug FROM articles WHERE series = ? ORDER BY number ASC, rowid ASC LIMIT ?")
-      .bind(series, ARTICLE_GUEST_LIMIT)
-      .all<{ slug: string }>();
-    freeSlugs = new Set((freeRes.results || []).map((r) => r.slug));
-  }
+  const freeIds = isGuestRestricted ? await getMiniArticlePreviewIds(db, series) : null;
 
   const where = chapter ? "WHERE series = ? AND chapter_code = ?" : "WHERE series = ?";
   const binds = chapter ? [series, chapter] : [series];
-  const orderBy = series === "blog" ? "ORDER BY published_date DESC, rowid ASC" : "ORDER BY number ASC, rowid ASC";
+  const orderBy = series === "blog" ? "ORDER BY published_date DESC, article_rowid ASC" : "ORDER BY number ASC, article_rowid ASC";
 
   const [countRow, listRes, chapters] = await Promise.all([
     db.prepare(`SELECT count(*) AS cnt FROM articles ${where}`).bind(...binds).first<{ cnt: number }>(),
     db
       .prepare(
-        `SELECT id, series, number, slug, title, summary, chapter_code, chapter_path, reading_time, textbook_ref, published_date
-         FROM articles ${where} ${orderBy} LIMIT ? OFFSET ?`
+        `SELECT id, series, number, route_slug AS slug, title, summary, chapter_code, chapter_path, reading_time, textbook_ref, published_date
+         FROM routed_articles ${where} ${orderBy} LIMIT ? OFFSET ?`
       )
       .bind(...binds, limit, offset)
       .all<{
@@ -269,7 +298,7 @@ mpApp.get("/articles", async (c) => {
     readingTime: row.reading_time || "",
     textbookRef: row.textbook_ref || "",
     publishedDate: row.published_date || "",
-    locked: freeSlugs ? !freeSlugs.has(row.slug) : false,
+    locked: freeIds ? !freeIds.has(row.id) : false,
   }));
 
   return c.json({
@@ -279,7 +308,7 @@ mpApp.get("/articles", async (c) => {
     page,
     limit,
     total: countRow?.cnt ?? items.length,
-    guestLimit: isGuestRestricted ? ARTICLE_GUEST_LIMIT : null,
+    guestLimit: isGuestRestricted ? MINI_ARTICLE_PREVIEW_COUNT : null,
     chapters,
     items,
   });
@@ -288,61 +317,44 @@ mpApp.get("/articles", async (c) => {
 mpApp.get("/articles/:series/:slug", async (c) => {
   const series = c.req.param("series");
   const slug = c.req.param("slug");
-  if (!["study", "notes", "blog"].includes(series)) {
+  if (series !== "study" && series !== "notes" && series !== "blog") {
     return c.json({ error: "invalid_series" }, 400);
   }
   const db = c.env.DB_CONTENT;
   const dbUser = c.env.DB_USER;
   const user = await getUserFromRequest(dbUser, c.req);
 
-  const row = await db
-    .prepare("SELECT * FROM articles WHERE series = ? AND slug = ? LIMIT 1")
-    .bind(series, slug)
-    .first<{
-      id: string;
-      series: string;
-      number: number | null;
-      slug: string;
-      title: string;
-      subject: string;
-      summary: string;
-      chapter_code: string | null;
-      chapter_path: string;
-      reading_time: string;
-      version: string;
-      published_date: string;
-      body_html: string;
-      practice_question: string;
-      practice_answer: string;
-      textbook_ref: string;
-    }>();
-
-  if (!row) return c.json({ error: "not_found" }, 404);
-
-  if (!user && (series === "study" || series === "notes")) {
-    const freeRes = await db
-      .prepare("SELECT slug FROM articles WHERE series = ? ORDER BY number ASC, rowid ASC LIMIT ?")
-      .bind(series, ARTICLE_GUEST_LIMIT)
-      .all<{ slug: string }>();
-    const freeSlugs = new Set((freeRes.results || []).map((r) => r.slug));
-    if (!freeSlugs.has(row.slug)) {
-      return c.json(
-        {
-          ok: false,
-          locked: true,
-          error: "login_required",
-          title: row.title,
-          message: `未登录访客仅可免费试读前 ${ARTICLE_GUEST_LIMIT} 篇，微信一键登录后即可解锁全部内容。`,
-        },
-        403
-      );
+  const row = await findRoutedArticle(db, series, slug, true);
+  if (!row) {
+    if (series !== "blog" && isRetiredArticleNumber(slug)) {
+      return c.json({ error: "retired_article_url", message: "文章地址已更新，请从目录重新打开。" }, 410);
     }
+    return c.json({ error: "not_found" }, 404);
   }
 
-  const orderBy = series === "blog" ? "ORDER BY published_date DESC, rowid ASC" : "ORDER BY number ASC, rowid ASC";
-  const [siblingsRes, viewRow, readDoneRow, bmRow] = await Promise.all([
+  if (!user && series !== "blog" && !(await getMiniArticlePreviewIds(db, series)).has(row.id)) {
+    return c.json(
+      {
+        ok: false,
+        locked: true,
+        error: "login_required",
+        title: row.title,
+        message: `未登录访客仅可免费试读前 ${MINI_ARTICLE_PREVIEW_COUNT} 篇，微信一键登录后即可解锁全部内容。`,
+      },
+      403
+    );
+  }
+
+  const protectedRequest = series !== "blog" && (row.number ?? 0) > MINI_ARTICLE_PREVIEW_COUNT && row.body_html
+    ? c.req.raw : undefined;
+  const denial = await checkContentScrapeGuard(dbUser, user, "article", row.id, protectedRequest);
+  if (denial) return contentLimitResponse(denial, true);
+  const watermark = series === "blog" ? "" : await userWatermark(dbUser, user?.id, c.env.SESSION_SECRET);
+
+  const orderBy = series === "blog" ? "ORDER BY published_date DESC, article_rowid ASC" : "ORDER BY number ASC, article_rowid ASC";
+  const [siblingsRes, viewRow, readDoneRow, bookmarkState] = await Promise.all([
     db
-      .prepare(`SELECT slug, title, number FROM articles WHERE series = ? ${orderBy}`)
+      .prepare(`SELECT route_slug AS slug, title, number FROM routed_articles WHERE series = ? ${orderBy}`)
       .bind(series)
       .all<{ slug: string; title: string; number: number | null }>(),
     dbUser
@@ -356,16 +368,11 @@ mpApp.get("/articles/:series/:slug", async (c) => {
           .bind(user.id, `read:${row.id}`)
           .first()
       : Promise.resolve(null),
-    user
-      ? dbUser
-          .prepare("SELECT 1 FROM bookmarks WHERE user_id = ? AND entity_type = 'article' AND entity_id = ? LIMIT 1")
-          .bind(user.id, row.id)
-          .first()
-      : Promise.resolve(null),
+    articleBookmarkStateQuery(dbUser, row.id, user?.id ?? null).first<ArticleBookmarkState>(),
   ]);
 
   const list = siblingsRes.results || [];
-  const idx = list.findIndex((x) => x.slug === row.slug);
+  const idx = list.findIndex((x) => x.slug === row.route_slug);
   const prev = idx > 0 ? list[idx - 1] : null;
   const next = idx >= 0 && idx < list.length - 1 ? list[idx + 1] : null;
 
@@ -375,7 +382,7 @@ mpApp.get("/articles/:series/:slug", async (c) => {
       id: row.id,
       series: row.series,
       number: row.number,
-      slug: row.slug,
+      slug: row.route_slug,
       title: row.title,
       subject: row.subject,
       summary: row.summary,
@@ -384,14 +391,15 @@ mpApp.get("/articles/:series/:slug", async (c) => {
       readingTime: row.reading_time || "",
       version: row.version || "",
       publishedDate: row.published_date || "",
-      bodyHtml: row.body_html || "",
+      bodyHtml: watermarkHtml(row.body_html || "", watermark),
       practiceQuestion: row.practice_question || "",
-      practiceAnswer: row.practice_answer || "",
+      practiceAnswer: watermarkText(row.practice_answer || "", watermark),
       textbookRef: row.textbook_ref || "",
     },
     viewCount: viewRow?.view_count ?? 0,
     readCompleted: Boolean(readDoneRow),
-    bookmarked: Boolean(bmRow),
+    bookmarked: Boolean(bookmarkState?.bookmarked),
+    bookmarkCount: bookmarkState?.count ?? 0,
     prev,
     next,
   });
@@ -460,6 +468,38 @@ mpApp.get("/exams/overview", async (c) => {
   });
 });
 
+mpApp.get("/essays", async (c) => {
+  const [papers, history] = await Promise.all([
+    listEssayMaterials(c.env.DB_CONTENT),
+    readExpertVersionHistory(c.env.DB_EXPERT_UPDATES),
+  ]);
+  return c.json({
+    ok: true,
+    papers: papers.map((paper) => ({ id: paper.id, title: paper.title, period: essayPeriod(paper) })),
+    expert: {
+      ...essayExpert,
+      poster: { ...essayExpert.poster, url: new URL(essayExpert.poster.url, c.env.SITE_ORIGIN).href },
+      ...history,
+    },
+  });
+});
+
+mpApp.get("/essays/:id", async (c) => {
+  const paper = await readEssayMaterial(c.env.DB_CONTENT, c.req.param("id"));
+  if (!paper) return c.json({ error: "未找到该论文题目" }, 404);
+  return c.json({ ok: true, paper: { ...paper, period: essayPeriod(paper) } });
+});
+
+mpApp.get("/original-practice/chapters", async (c) => {
+  const chapters = await getOriginalPracticeChapters(c.env.DB_CONTENT);
+  return c.json({
+    ok: true,
+    total: chapters.reduce((sum, chapter) => sum + chapter.question_count, 0),
+    chapterCount: chapters.length,
+    categories: originalPracticeCategories(chapters),
+  });
+});
+
 mpApp.get("/questions", async (c) => {
   const bank = (c.req.query("bank") || "general").trim();
   const paperId = (c.req.query("paperId") || "").trim();
@@ -467,32 +507,43 @@ mpApp.get("/questions", async (c) => {
   const db = c.env.DB_CONTENT;
   const dbUser = c.env.DB_USER;
   const user = await getUserFromRequest(dbUser, c.req);
+  const practice = !paperId && bank === "original" && Boolean(chapter) && c.req.query("display") === "practice";
 
-  let sql =
-    "SELECT id, bank_type, paper_id, chapter_code, section_code, textbook_print_page, source_number, source_label, question_type, stem FROM questions ";
-  const binds: (string | number)[] = [];
+  const withPagination = c.req.query("page") !== undefined || c.req.query("limit") !== undefined;
+  const page = Math.max(1, Math.min(10_000, Number.parseInt(c.req.query("page") || "1", 10) || 1));
+  const limit = Math.max(1, Math.min(30, Number.parseInt(c.req.query("limit") || "30", 10) || 30));
+  // Older mini-program builds use the full roster for their answer sheet.
+  const offset = withPagination ? (page - 1) * limit : 0;
 
+  let where: string;
+  let order = "source_number ASC, id ASC";
+  let binds: string[];
+  const validBank = ["original", "textbook", "general"].includes(bank);
   if (paperId) {
-    sql += "WHERE paper_id = ? ORDER BY source_number ASC, id ASC";
-    binds.push(paperId);
+    where = "paper_id = ?";
+    binds = [paperId];
+  } else if (chapter && validBank) {
+    where = "chapter_code = ? AND bank_type = ?";
+    binds = [chapter, bank];
   } else if (chapter) {
-    if (bank === "original" || bank === "textbook" || bank === "general") {
-      sql += "WHERE chapter_code = ? AND bank_type = ? ORDER BY source_number ASC, id ASC";
-      binds.push(chapter, bank);
-    } else {
-      sql += "WHERE chapter_code = ? ORDER BY CASE bank_type WHEN 'general' THEN 1 WHEN 'original' THEN 2 ELSE 3 END, source_number ASC, id ASC";
-      binds.push(chapter);
-    }
-  } else if (bank === "original" || bank === "textbook" || bank === "general") {
-    sql += "WHERE bank_type = ? ORDER BY CAST(COALESCE(chapter_code, '99') AS INTEGER) ASC, source_number ASC, id ASC LIMIT 250";
-    binds.push(bank);
+    where = "chapter_code = ?";
+    binds = [chapter];
+    order = "CASE bank_type WHEN 'general' THEN 1 WHEN 'original' THEN 2 ELSE 3 END, " + order;
+  } else if (validBank) {
+    where = "bank_type = ?";
+    binds = [bank];
+    order = "CAST(COALESCE(chapter_code, '99') AS INTEGER), " + order;
   } else {
     return c.json({ error: "missing_filter" }, 400);
   }
-
-  const rowsRes = await db
-    .prepare(sql)
-    .bind(...binds)
+  const [countRow, freeIds, rowsRes, sectionNames] = await Promise.all([
+    db.prepare(`SELECT count(*) AS total FROM questions WHERE ${where}`).bind(...binds).first<{ total: number }>(),
+    user ? Promise.resolve(null) : getFreeGuestQuestionIds(db),
+    db.prepare(
+      `SELECT id, bank_type, paper_id, chapter_code, section_code, textbook_print_page, source_number,
+              source_label, question_type, substr(stem, 1, 19) AS stem${practice ? ", stem AS practice_stem" : ""}
+       FROM questions WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`
+    ).bind(...binds, withPagination ? limit : paperId || chapter ? -1 : 250, offset)
     .all<{
       id: string;
       bank_type: string;
@@ -504,7 +555,10 @@ mpApp.get("/questions", async (c) => {
       source_label: string;
       question_type: string;
       stem: string;
-    }>();
+      practice_stem?: string;
+    }>(),
+    practice ? getOriginalPracticeSectionNames(db, chapter) : null,
+  ]);
 
   const rows = rowsRes.results || [];
   const statusMap = new Map<string, "correct" | "wrong">();
@@ -525,25 +579,38 @@ mpApp.get("/questions", async (c) => {
   }
 
   const isGuest = !user;
-  const items = rows.map((q, idx) => ({
-    id: q.id,
-    index: idx + 1,
-    bankType: q.bank_type,
-    paperId: q.paper_id || "",
-    chapterCode: q.chapter_code || "",
-    sectionCode: q.section_code || "",
-    textbookPrintPage: q.textbook_print_page,
-    sourceNumber: q.source_number,
-    sourceLabel: q.source_label || `第 ${q.source_number ?? idx + 1} 题`,
-    questionType: q.question_type || "单选题",
-    stemPreview: q.stem.replace(/\s+/g, " ").trim().slice(0, 96),
-    status: statusMap.get(q.id) || "unanswered",
-    locked: isGuest && idx >= EXAM_GUEST_LIMIT,
-  }));
+  const items = rows.map((q, idx) => {
+    const locked = freeIds !== null && !freeIds.has(q.id);
+    const sectionCode = originalPracticeSectionCode(q.section_code);
+    const stemPreview = questionStemPreview(q.stem);
+    return {
+      id: q.id,
+      index: offset + idx + 1,
+      bankType: q.bank_type,
+      paperId: q.paper_id || "",
+      chapterCode: q.chapter_code || "",
+      sectionCode: q.section_code || "",
+      textbookPrintPage: q.textbook_print_page,
+      sourceNumber: q.source_number,
+      sourceLabel: q.source_label || `第 ${q.source_number ?? idx + 1} 题`,
+      questionType: q.question_type || "单选题",
+      stemPreview,
+      status: statusMap.get(q.id) || "unanswered",
+      locked,
+      ...(practice ? {
+        practiceSection: sectionCode,
+        practiceSectionTitle: sectionNames?.get(sectionCode) || "",
+        practicePreview: q.practice_stem && !locked
+          ? isGuest ? q.practice_stem : originalPracticeStemPreview(q.practice_stem)
+          : stemPreview,
+      } : {}),
+    };
+  });
 
   return c.json({
     ok: true,
-    total: items.length,
+    total: countRow?.total ?? items.length,
+    ...(withPagination ? { page, limit, hasMore: offset + items.length < (countRow?.total ?? 0) } : {}),
     guestLimit: isGuest ? EXAM_GUEST_LIMIT : null,
     items,
   });
@@ -551,8 +618,6 @@ mpApp.get("/questions", async (c) => {
 
 mpApp.get("/questions/:id", async (c) => {
   const qid = c.req.param("id");
-  const paperParam = (c.req.query("paperId") || "").trim();
-  const chapterParam = (c.req.query("chapter") || "").trim();
   const db = c.env.DB_CONTENT;
   const dbUser = c.env.DB_USER;
   const user = await getUserFromRequest(dbUser, c.req);
@@ -582,9 +647,27 @@ mpApp.get("/questions/:id", async (c) => {
 
   if (!row) return c.json({ error: "not_found" }, 404);
 
-  // Sibling order for prev/next & guest lock check
+  if (!user && !await isFreeGuestQuestion(db, row)) {
+    return c.json(
+      {
+        ok: false,
+        locked: true,
+        error: "login_required",
+        message: `未登录访客每组可免费试做前 ${EXAM_GUEST_LIMIT} 题，微信一键登录后解锁全部题库与解析。`,
+      },
+      403
+    );
+  }
+
+  const denial = await checkContentScrapeGuard(dbUser, user, "question", row.id);
+  if (denial) return contentLimitResponse(denial, true);
+  const watermark = await userWatermark(dbUser, user?.id, c.env.SESSION_SECRET);
+
+  const paperParam = c.req.query("paperId") === row.paper_id ? row.paper_id : null;
+  const chapterParam = c.req.query("chapter") === row.chapter_code ? row.chapter_code : null;
+  // User-selected group affects navigation only.
   let siblingIds: string[] = [];
-  if (paperParam || row.paper_id) {
+  if (paperParam || (!chapterParam && row.paper_id)) {
     const pid = paperParam || row.paper_id!;
     const siblings = await db
       .prepare("SELECT id FROM questions WHERE paper_id = ? ORDER BY source_number ASC, id ASC")
@@ -601,18 +684,6 @@ mpApp.get("/questions/:id", async (c) => {
   }
 
   const pos = siblingIds.indexOf(row.id);
-  if (!user && pos >= EXAM_GUEST_LIMIT) {
-    return c.json(
-      {
-        ok: false,
-        locked: true,
-        error: "login_required",
-        message: `未登录访客每组可免费试做前 ${EXAM_GUEST_LIMIT} 题，微信一键登录后解锁全部题库与解析。`,
-      },
-      403
-    );
-  }
-
   const [bmRow, lastAttempt, reviewRow] = await Promise.all([
     user
       ? dbUser
@@ -651,7 +722,7 @@ mpApp.get("/questions/:id", async (c) => {
       stem: row.stem,
       parts: safeJsonParse(row.parts_json, []),
       answer: row.answer,
-      explanation: row.explanation,
+      explanation: watermarkText(row.explanation, watermark),
       reviewStatus: row.review_status,
       isScorable: Boolean(row.is_scorable),
       stemTable: safeJsonParse(row.stem_table_json, null),
@@ -747,6 +818,10 @@ mpApp.get("/cases/:id", async (c) => {
     }
   }
 
+  const denial = await checkContentScrapeGuard(dbUser, user, "case", item.id);
+  if (denial) return contentLimitResponse(denial, true);
+  const watermark = await userWatermark(dbUser, user?.id, c.env.SESSION_SECRET);
+
   const [bmRow, draftRow] = await Promise.all([
     user
       ? dbUser
@@ -776,7 +851,7 @@ mpApp.get("/cases/:id", async (c) => {
       topic: item.topic,
       partsCount: item.parts_count,
       stem: item.stem,
-      answer: item.answer,
+      answer: watermarkText(item.answer, watermark),
       review: safeJsonParse(item.review_json, null),
     },
     bookmarked: Boolean(bmRow),
@@ -840,7 +915,14 @@ mpApp.get("/supplement", async (c) => {
   const db = c.env.DB_CONTENT;
   const user = await getUserFromRequest(c.env.DB_USER, c.req);
   const res = await db
-    .prepare("SELECT * FROM supplement_topics ORDER BY group_code ASC, question_id ASC")
+    .prepare(
+      `SELECT s.question_id, s.group_code, s.group_name, s.title, s.answer, s.review_status,
+              s.basis, s.learning, s.practice_question_id,
+              q.id AS orig_id, q.source_label AS orig_source
+       FROM supplement_topics s
+       LEFT JOIN questions q ON q.id = s.question_id
+       ORDER BY s.group_code ASC, s.question_id ASC`
+    )
     .all<{
       question_id: string;
       group_code: string;
@@ -851,6 +933,8 @@ mpApp.get("/supplement", async (c) => {
       basis: string;
       learning: string;
       practice_question_id: string | null;
+      orig_id: string | null;
+      orig_source: string | null;
     }>();
 
   const isGuest = !user;
@@ -864,6 +948,8 @@ mpApp.get("/supplement", async (c) => {
       answer: locked ? "" : r.answer,
       basis: locked ? "" : r.basis,
       learning: locked ? "" : r.learning,
+      hasOriginalQuestion: Boolean(r.orig_id),
+      sourceLabel: r.orig_source || "",
       practiceQuestionId: locked ? null : r.practice_question_id,
       locked,
     };
@@ -1140,7 +1226,7 @@ mpApp.get("/me", async (c) => {
   const user = await getUserFromRequest(dbUser, c.req);
   if (!user) return c.json({ error: "auth_required" }, 401);
 
-  const [summary, byChapter, reviewStats, chapters, credRow, profileRewardRes, unreadRow, bookmarkCountRow] =
+  const [summary, byChapter, reviewStats, credRow, profileRewardRes, unreadRow, bookmarkCountRow] =
     await Promise.all([
       dbUser
         .prepare(
@@ -1151,15 +1237,7 @@ mpApp.get("/me", async (c) => {
         )
         .bind(user.id)
         .first<{ total: number; correct: number | null; guessed: number | null }>(),
-      dbUser
-        .prepare(
-          `SELECT chapter_code, count(*) AS total,
-                  sum(CASE WHEN is_correct = 1 THEN 1 ELSE 0 END) AS correct
-           FROM attempts WHERE user_id = ? AND chapter_code <> ''
-           GROUP BY chapter_code ORDER BY CAST(chapter_code AS INTEGER)`
-        )
-        .bind(user.id)
-        .all<{ chapter_code: string; total: number; correct: number }>(),
+      getChapterPracticeRecords(dbUser, dbContent, user.id),
       dbUser
         .prepare(
           `SELECT sum(CASE WHEN stage = 1 THEN 1 ELSE 0 END) AS stage1,
@@ -1170,7 +1248,6 @@ mpApp.get("/me", async (c) => {
         )
         .bind(user.id)
         .first<{ stage1: number | null; stage2: number | null; mastered: number | null; due_count: number | null }>(),
-      getCachedChapters(dbContent),
       dbUser
         .prepare("SELECT login_id FROM user_credentials WHERE user_id = ? LIMIT 1")
         .bind(user.id)
@@ -1204,7 +1281,6 @@ mpApp.get("/me", async (c) => {
         .catch(() => ({ cnt: 0 })),
     ]);
 
-  const chapterMap = Object.fromEntries(chapters.map((ch) => [ch.code, ch.title]));
   const total = summary?.total ?? 0;
   const correct = summary?.correct ?? 0;
   const claimedSet = new Set((profileRewardRes?.results || []).map((r) => r.event_key));
@@ -1225,13 +1301,7 @@ mpApp.get("/me", async (c) => {
       unreadInboxCount: unreadRow?.cnt ?? 0,
       bookmarkCount: bookmarkCountRow?.cnt ?? 0,
     },
-    byChapter: (byChapter.results || []).map((r) => ({
-      chapterCode: r.chapter_code,
-      title: chapterMap[r.chapter_code] || "",
-      total: r.total,
-      correct: r.correct,
-      rate: r.total > 0 ? Math.round((r.correct / r.total) * 100) : 0,
-    })),
+    byChapter,
     claimedProfileRewards: {
       nickname: claimedSet.has("profile:nickname"),
       targetExam: claimedSet.has("profile:target_exam"),

@@ -1,0 +1,528 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import ArticleMedia from "@/components/ArticleMedia.astro";
+import LucideIcon from "@/components/LucideIcon.astro";
+import { essayExpert } from "@/lib/essay-expert";
+import { essayPath, essayPeriod, listEssayMaterials } from "@/lib/essay-materials";
+import { readExpertVersionHistory } from "@/lib/expert-versions";
+
+const { poster } = essayExpert;
+const posterPanel = { id: "essay-qr-image", title: "微信扫码", items: [poster] };
+const { DB_CONTENT, DB_EXPERT_UPDATES } = Astro.locals.runtime.env;
+const [papers, { versions, latestVersion, publishedVersion, changeCount }] = await Promise.all([
+  listEssayMaterials(DB_CONTENT),
+  readExpertVersionHistory(DB_EXPERT_UPDATES),
+]);
+---
+
+<BaseLayout
+  title="论文练习 · 高项论文专家"
+  description="查历年高项论文题面、写作解析和第四版教材要点，用 WorkBuddy 练习和批改。"
+  activeNav="essays"
+>
+  <div class="wrap essay-page">
+    <section class="essay-archive" aria-labelledby="essay-archive-title">
+      <h1 id="essay-archive-title">历年论文题</h1>
+      <ul class="essay-paper-list" aria-labelledby="essay-archive-title" tabindex="0">
+        {papers.map(paper => (
+          <li>
+            <a href={essayPath(paper.id)}>
+              <span>{paper.title}</span>
+              <span class="essay-period">{essayPeriod(paper)}</span>
+              <LucideIcon name="chevron-right" size={16} />
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+
+    <section class="essay-guide" aria-labelledby="essay-title" data-learning-content>
+      <div class="essay-guide-heading">
+        <h2 id="essay-title">{essayExpert.name}</h2>
+        {latestVersion && (
+          <button
+            class="essay-version-trigger" type="button" aria-haspopup="dialog" aria-controls="essay-version-dialog"
+            aria-label={`${latestVersion.version} · ${latestVersion.statusLabel}，查看版本更新`}
+          >
+            {latestVersion.version}<span> · {latestVersion.statusLabel}</span>
+          </button>
+        )}
+      </div>
+      <div class="essay-expert-intro">
+        <div class="essay-expert-copy">
+          <p class="essay-lead">{essayExpert.intro}</p>
+          <a class="essay-expert-link" href={essayExpert.shareUrl} target="_blank" rel="noopener noreferrer">
+            打开 WorkBuddy <span aria-hidden="true">↗</span>
+          </a>
+          <p class="essay-credit">{essayExpert.credit}</p>
+        </div>
+        <figure class="essay-qr">
+          <a href={poster.url} data-article-media={posterPanel.id} aria-haspopup="dialog" aria-label="放大 WorkBuddy 微信小程序码">
+            <img src={poster.url} width={poster.width} height={poster.height} alt={poster.label} />
+          </a>
+          <figcaption>微信扫一扫 · 点击放大</figcaption>
+        </figure>
+        <section class="essay-start-guide" aria-labelledby="essay-start">
+          <h3 id="essay-start">怎么开始</h3>
+          <ol>
+            {essayExpert.steps.map((step) => <li>{step}</li>)}
+          </ol>
+        </section>
+      </div>
+
+      <section class="essay-guide-modes" aria-labelledby="essay-modes">
+        <h3 id="essay-modes">怎么用</h3>
+        <dl>
+          {essayExpert.modes.map(({ title, description }) => (
+            <div><dt>{title}</dt><dd>{description}</dd></div>
+          ))}
+        </dl>
+      </section>
+      <div class="essay-qr-viewer">
+        <ArticleMedia panels={[posterPanel]} />
+      </div>
+    </section>
+  </div>
+  {latestVersion && (
+    <dialog id="essay-version-dialog" class="essay-version-dialog" aria-labelledby="essay-version-title">
+      <header class="essay-version-header">
+        <h2 id="essay-version-title">专家版本更新</h2>
+        <form method="dialog">
+          <button type="submit">关闭</button>
+        </form>
+      </header>
+      <div class="essay-version-body">
+        <p class="essay-version-summary">
+          {publishedVersion && <span>当前公开版 {publishedVersion.version}</span>}
+          <span>{versions.length} 个版本 · {changeCount} 项更新</span>
+        </p>
+        <ol class="essay-version-list">
+          {versions.map((version) => (
+            <li>
+              <div class="essay-version-meta">
+                <h3>{version.version}</h3>
+                <span>{version.statusLabel}</span>
+                <time datetime={version.status_on}>{version.status_on}</time>
+              </div>
+              <ul>
+                {version.changes.map((change) => <li>{change}</li>)}
+              </ul>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </dialog>
+  )}
+</BaseLayout>
+
+<script>
+  const dialog = document.querySelector<HTMLDialogElement>("#essay-version-dialog");
+  if (dialog) {
+    document.querySelector(".essay-version-trigger")?.addEventListener("click", () => dialog.showModal());
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) dialog.close();
+    });
+  }
+</script>
+
+<style>
+  .essay-page {
+    --essay-column-gap: clamp(22px, 3vw, 36px);
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: var(--essay-column-gap);
+    padding-block: 22px;
+  }
+
+  .essay-archive {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .essay-guide {
+    padding-inline-start: var(--essay-column-gap);
+    border-inline-start: 1px solid var(--border-hairline);
+    container: essay-expert / inline-size;
+  }
+
+  #essay-title,
+  #essay-archive-title {
+    margin: 0 0 8px;
+    color: var(--ink-primary);
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.4;
+    scroll-margin-top: calc(var(--header-h) + 16px);
+  }
+
+  .essay-guide-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 12px;
+    margin-bottom: 8px;
+  }
+
+  #essay-title {
+    margin: 0;
+  }
+
+  .essay-version-trigger,
+  .essay-version-header button {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--brand);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .essay-version-trigger {
+    min-height: 30px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .essay-version-trigger span {
+    color: var(--ink-secondary);
+  }
+
+  .essay-paper-list {
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    border-top: 1px solid var(--border-hairline);
+    list-style: none;
+  }
+
+  .essay-paper-list li {
+    border-bottom: 1px solid var(--border-hairline);
+  }
+
+  .essay-paper-list a {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 3px 14px;
+    padding-block: 9px;
+    color: var(--ink-primary);
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1.4;
+  }
+
+  .essay-paper-list a:hover,
+  .essay-paper-list a:focus-visible {
+    color: var(--brand);
+  }
+
+  .essay-period {
+    color: var(--ink-muted);
+    font-size: 13px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .essay-lead {
+    margin: 0;
+    color: var(--ink-secondary);
+    font-size: 14px;
+    line-height: 1.65;
+  }
+
+  .essay-expert-intro {
+    display: grid;
+    grid-template:
+      "copy qr" auto
+      "start qr" 1fr / minmax(0, 1fr) clamp(112px, 41%, 208px);
+    gap: 12px 22px;
+    align-items: start;
+  }
+
+  .essay-expert-copy {
+    grid-area: copy;
+  }
+
+  .essay-expert-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 34px;
+    color: var(--brand);
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .essay-credit {
+    margin: 2px 0 0;
+    color: var(--ink-muted);
+    font-size: 11px;
+    line-height: 1.5;
+    text-wrap: pretty;
+  }
+
+  .essay-qr {
+    grid-area: qr;
+    margin: 0;
+  }
+
+  .essay-qr a,
+  .essay-qr img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .essay-qr figcaption {
+    margin-top: 8px;
+    color: var(--ink-muted);
+    font-size: 12px;
+    line-height: 1.5;
+    text-align: center;
+  }
+
+  .essay-qr a {
+    cursor: zoom-in;
+  }
+
+  .essay-start-guide,
+  .essay-guide-modes {
+    color: var(--ink-secondary);
+    font-size: 14px;
+    line-height: 1.55;
+  }
+
+  .essay-start-guide {
+    grid-area: start;
+  }
+
+  .essay-guide-modes {
+    margin-top: 14px;
+    padding-top: 9px;
+    border-top: 1px solid var(--border-hairline);
+  }
+
+  .essay-start-guide h3,
+  .essay-guide-modes h3 {
+    margin: 0 0 6px;
+    color: var(--ink-primary);
+    font-size: 15px;
+    line-height: 1.4;
+  }
+
+  .essay-start-guide ol,
+  .essay-guide-modes dl,
+  .essay-guide-modes dd {
+    margin: 0;
+  }
+
+  .essay-start-guide ol {
+    padding-inline-start: 1.5em;
+  }
+
+  .essay-start-guide li + li {
+    margin-top: 6px;
+  }
+
+  .essay-guide-modes dl > div {
+    display: grid;
+    grid-template-columns: minmax(0, 126px) minmax(0, 1fr);
+    align-items: baseline;
+    gap: 3px 12px;
+    padding-block: 5px;
+  }
+
+  .essay-guide-modes dl > div + div {
+    border-top: 1px solid var(--border-hairline);
+  }
+
+  .essay-guide-modes dt {
+    color: var(--ink-primary);
+    font-weight: 600;
+  }
+
+  .essay-qr-viewer :global(.article-media-dialog) {
+    width: min(560px, calc(100vw - 24px));
+    max-height: calc(100dvh - 24px);
+  }
+
+  .essay-qr-viewer :global(.article-media-header h2) {
+    font-size: 16px;
+  }
+
+  .essay-qr-viewer :global(.article-media-pages) {
+    padding: 10px 12px 12px;
+  }
+
+  .essay-qr-viewer :global(.article-media-plate img) {
+    width: auto;
+    max-height: max(150px, calc(100dvh - 150px));
+  }
+
+  .essay-version-dialog[open] {
+    position: fixed;
+    display: flex;
+    flex-direction: column;
+    width: min(540px, calc(100vw - 24px));
+    max-height: min(620px, calc(100dvh - 24px));
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-size: 14px;
+    line-height: 1.6;
+  }
+
+  .essay-version-dialog::backdrop {
+    background: rgba(20, 20, 19, 0.65);
+  }
+
+  :global(body:has(#essay-version-dialog[open])) {
+    overflow: hidden;
+  }
+
+  .essay-version-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 4px 18px;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+
+  .essay-version-header h2 {
+    margin: 0;
+    font-size: 17px;
+  }
+
+  .essay-version-header button {
+    min-width: 44px;
+    min-height: 44px;
+    font-weight: 600;
+  }
+
+  .essay-version-body {
+    min-height: 0;
+    padding: 0 18px 16px;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .essay-version-summary,
+  .essay-version-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .essay-version-summary {
+    justify-content: space-between;
+    margin: 0;
+    padding-block: 10px;
+    color: var(--ink-muted);
+    font-size: 12px;
+  }
+
+  .essay-version-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .essay-version-list > li {
+    padding-block: 10px;
+    border-top: 1px solid var(--border-hairline);
+  }
+
+  .essay-version-meta {
+    margin-bottom: 3px;
+    color: var(--ink-muted);
+    font-size: 12px;
+  }
+
+  .essay-version-meta h3 {
+    margin: 0;
+    color: var(--ink-primary);
+    font-size: 14px;
+  }
+
+  .essay-version-meta time {
+    margin-inline-start: auto;
+  }
+
+  .essay-version-list ul {
+    margin: 0;
+    padding-inline-start: 1.2em;
+    color: var(--ink-secondary);
+  }
+
+  .essay-version-list ul li + li {
+    margin-top: 3px;
+  }
+
+  @container essay-expert (max-width: 420px) {
+    .essay-expert-intro {
+      grid-template:
+        "copy qr" auto
+        "start start" auto / minmax(0, 1fr) clamp(104px, 34%, 148px);
+      gap: 14px 16px;
+    }
+
+    .essay-guide-modes dl > div {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media (max-width: 859px) {
+    .essay-page {
+      grid-template-columns: 1fr;
+      gap: 18px;
+      padding-block: 16px;
+    }
+
+    .essay-guide {
+      padding: 16px 0 0;
+      border-top: 1px solid var(--border-hairline);
+      border-inline-start: 0;
+    }
+
+    .essay-paper-list {
+      max-block-size: clamp(
+        126px,
+        min(44svh, calc(100svh - var(--header-h) - var(--tabbar-h) - 252px - env(safe-area-inset-bottom, 0px))),
+        440px
+      );
+    }
+
+    .essay-paper-list a {
+      padding-inline-end: 8px;
+    }
+  }
+
+  @media (min-width: 860px) and (max-height: 640px) {
+    .essay-paper-list {
+      max-block-size: max(150px, calc(100svh - var(--header-h) - 82px));
+    }
+  }
+
+  @media (max-width: 600px), (min-width: 860px) and (max-width: 1060px) {
+    .essay-paper-list a {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .essay-period {
+      grid-row: 2;
+    }
+
+    .essay-paper-list a > :global(svg) {
+      grid-area: 1 / 2 / 3 / 3;
+    }
+  }
+</style>

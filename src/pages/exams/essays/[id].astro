@@ -1,0 +1,133 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import { essayPeriod, readEssayMaterial } from "@/lib/essay-materials";
+
+const id = Astro.params.id ?? "";
+const paper = await readEssayMaterial(Astro.locals.runtime.env.DB_CONTENT, id);
+if (!paper) {
+  return new Response("未找到该论文题目", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+}
+---
+
+<BaseLayout title={paper.title} description={paper.analysis[0]} activeNav="essays">
+  <article class="wrap essay-detail">
+    <a class="essay-return" href="/exams/essays/">← 历年论文题</a>
+    <p class="essay-date">{essayPeriod(paper)}</p>
+    <h1>{paper.title}</h1>
+
+    <section aria-labelledby="prompt-title">
+      <h2 id="prompt-title">题面</h2>
+      {paper.notes && <p class="exam-note">{paper.notes}</p>}
+      {paper.lead && <p class="prompt-lead">{paper.lead}</p>}
+      <ul class="prompt-parts">
+        {paper.requirements.map(part => (
+          <li class:list={{ "prompt-subpart": part.label.startsWith("（") }}>
+            {part.label && <strong>{part.label}{/^\d+$/.test(part.label) ? "、" : " "}</strong>}
+            {part.text}
+          </li>
+        ))}
+      </ul>
+    </section>
+
+    <section aria-labelledby="analysis-title">
+      <h2 id="analysis-title">写作解析</h2>
+      <ol>{paper.analysis.map(item => <li>{item}</li>)}</ol>
+    </section>
+
+    <section aria-labelledby="textbook-title">
+      <h2 id="textbook-title">第四版教材要点</h2>
+      <dl>
+        {paper.references.map(ref => (
+          <div>
+            <dt>{ref.topic} <span>{ref.section} · 印刷第 {ref.pages.join("、")} 页</span></dt>
+            <dd>{ref.note}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+
+    <section class="essay-action" aria-label="论文辅导工具">
+      <a href="/exams/essays/#essay-title">用高项论文专家练习 →</a>
+    </section>
+  </article>
+</BaseLayout>
+
+<style>
+  .essay-detail {
+    max-width: 840px;
+    padding-block: clamp(24px, 5vw, 56px);
+    line-height: 1.78;
+  }
+
+  .essay-return,
+  .essay-action a {
+    color: var(--brand);
+    font-weight: 600;
+  }
+
+  .essay-date {
+    margin: 14px 0 6px;
+    color: var(--ink-muted);
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: clamp(28px, 4.8vw, 43px);
+    line-height: 1.25;
+  }
+
+  h2 {
+    margin: 0 0 9px;
+    font-size: 22px;
+  }
+
+  section {
+    margin-top: 24px;
+    padding-top: 18px;
+    border-top: 1px solid var(--border-hairline);
+  }
+
+  .prompt-lead {
+    white-space: pre-line;
+  }
+
+  .exam-note {
+    color: var(--ink-secondary);
+  }
+
+  ol,
+  ul {
+    padding-inline-start: 1.45em;
+  }
+
+  .prompt-parts {
+    padding-inline-start: 0;
+    list-style: none;
+  }
+
+  li + li,
+  dl > div + div {
+    margin-top: 8px;
+  }
+
+  .prompt-subpart {
+    padding-inline-start: 1.1em;
+  }
+
+  dt {
+    font-weight: 700;
+  }
+
+  dt span {
+    color: var(--ink-muted);
+    font-size: 14px;
+    font-weight: 400;
+  }
+
+  dd {
+    margin: 2px 0 0;
+    color: var(--ink-secondary);
+  }
+</style>

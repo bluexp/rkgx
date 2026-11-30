@@ -225,7 +225,7 @@ export default function MessageCenter() {
   }
 
   return (
-    <div style="display:grid;gap:20px;">
+    <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:20px;">
       {toast && (
         <div style="position:fixed;top:76px;right:24px;z-index:70;padding:12px 18px;border-radius:12px;background:var(--brand-solid);color:#fff;font-size:13.5px;font-weight:600;box-shadow:var(--shadow-md);">
           {toast}
@@ -272,7 +272,7 @@ export default function MessageCenter() {
 
       {/* TAB 1: Site Messages */}
       {tab === "messages" && (
-        <div style="display:grid;gap:12px;">
+        <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:12px;">
           {loading ? (
             <div class="card" style="text-align:center;color:var(--ink-muted);padding:32px;">
               正在加载…
@@ -312,13 +312,13 @@ export default function MessageCenter() {
                     </span>
                   </div>
 
-                  <h3 style={`margin:0;font-size:16.5px;font-weight:${!m.is_read ? "700" : "600"};`}>
+                  <h3 style={`margin:0;font-size:16.5px;overflow-wrap:anywhere;font-weight:${!m.is_read ? "700" : "600"};`}>
                     {m.title}
                   </h3>
 
                   {expanded ? (
                     <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border-hairline);">
-                      <div style="font-size:14.5px;line-height:1.8;white-space:pre-wrap;color:var(--ink-primary);">
+                      <div style="font-size:14.5px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink-primary);">
                         {m.body}
                       </div>
                       {m.link_url && (
@@ -334,7 +334,7 @@ export default function MessageCenter() {
                       )}
                     </div>
                   ) : (
-                    <p style="margin:6px 0 0;font-size:13.5px;color:var(--ink-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                    <p style="margin:6px 0 0;font-size:13.5px;color:var(--ink-secondary);white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;">
                       {m.body}
                     </p>
                   )}

@@ -1,19 +1,16 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
 import LucideIcon from "@/components/LucideIcon.astro";
-import { beijingDate } from "@/lib/points";
 
 const dbUser = Astro.locals.runtime.env.DB_USER;
 const user = Astro.locals.user;
 const isLoggedIn = Boolean(user);
-const today = beijingDate();
 
 interface LeaderRow {
   id: string;
   nickname: string;
   target_exam: string;
   points_lifetime: number;
-  points_balance: number;
   gx_coins_balance: number;
   gx_coins_lifetime: number;
   checkin_streak: number;
@@ -21,358 +18,262 @@ interface LeaderRow {
   read_count: number;
 }
 
-interface DailyRaceRow {
-  user_id: string;
-  nickname: string;
-  daily_points: number;
-  gx_coins_balance: number;
-}
-
-interface GxAwardRow {
-  id: string;
-  nickname: string;
-  biz_date: string;
-  rank_no: number | null;
-  daily_points: number | null;
-  delta: number;
-}
-
-const [topRes, dailyTopRes, recentGxRes, totalLearnersRow, myRankRow] = await Promise.all([
-  dbUser
-    .prepare(
-      `SELECT u.id, u.nickname, u.target_exam, u.points_lifetime, u.points_balance,
-              u.gx_coins_balance, u.gx_coins_lifetime, u.checkin_streak,
-              (SELECT count(*) FROM attempts a WHERE a.user_id = u.id) AS attempt_count,
-              (SELECT count(*) FROM point_ledger pl WHERE pl.user_id = u.id AND pl.event_type = 'read') AS read_count
-       FROM users u
-       WHERE u.role = 'learner'
-       ORDER BY u.points_lifetime DESC, u.gx_coins_lifetime DESC, u.checkin_streak DESC, u.created_at ASC
-       LIMIT 20`
-    )
-    .all<LeaderRow>(),
-  isLoggedIn
-    ? dbUser
-        .prepare(
-          `SELECT pl.user_id, u.nickname, SUM(pl.delta) AS daily_points, u.gx_coins_balance
-           FROM point_ledger pl
-           JOIN users u ON u.id = pl.user_id
-           WHERE u.role = 'learner' AND pl.biz_date = ? AND pl.delta > 0
-           GROUP BY pl.user_id
-           HAVING SUM(pl.delta) > 0
-           ORDER BY daily_points DESC, MAX(pl.created_at) ASC
-           LIMIT 5`
-        )
-        .bind(today)
-        .all<DailyRaceRow>()
-    : Promise.resolve({ results: [] as DailyRaceRow[] }),
-  isLoggedIn
-    ? dbUser
-        .prepare(
-          `SELECT gl.id, u.nickname, gl.biz_date, gl.rank_no, gl.daily_points, gl.delta
-           FROM gx_coin_ledger gl
-           JOIN users u ON u.id = gl.user_id
-           WHERE gl.event_type = 'daily_top5'
-           ORDER BY gl.biz_date DESC, gl.rank_no ASC
-           LIMIT 15`
-        )
-        .all<GxAwardRow>()
-        .catch(() => ({ results: [] as GxAwardRow[] }))
-    : Promise.resolve({ results: [] as GxAwardRow[] }),
-  dbUser
-    .prepare("SELECT count(*) AS cnt FROM users WHERE role = 'learner'")
-    .first<{ cnt: number }>(),
-  user && user.role === "learner"
-    ? dbUser
-        .prepare(
-          `SELECT count(*) + 1 AS rank_no
-           FROM users
-           WHERE role = 'learner'
-             AND (
-               points_lifetime > ?
-               OR (points_lifetime = ? AND checkin_streak > ?)
-               OR (points_lifetime = ? AND checkin_streak = ? AND id < ?)
-             )`
-        )
-        .bind(
-          user.pointsLifetime,
-          user.pointsLifetime,
-          user.checkinStreak,
-          user.pointsLifetime,
-          user.checkinStreak,
-          user.id
-        )
-        .first<{ rank_no: number }>()
-    : Promise.resolve(null),
-]);
+const topRes = await dbUser
+  .prepare(
+    `SELECT u.id, u.nickname, u.target_exam, u.points_lifetime,
+            u.gx_coins_balance, u.gx_coins_lifetime, u.checkin_streak,
+            (SELECT count(*) FROM attempts a WHERE a.user_id = u.id) AS attempt_count,
+            (SELECT count(*) FROM point_ledger pl WHERE pl.user_id = u.id AND pl.event_type = 'read') AS read_count
+     FROM users u
+     WHERE u.role = 'learner'
+     ORDER BY u.points_lifetime DESC, u.gx_coins_lifetime DESC, u.checkin_streak DESC, u.created_at ASC
+     LIMIT 20`
+  )
+  .all<LeaderRow>();
 
 const leaders = topRes.results || [];
-const dailyTop5 = dailyTopRes.results || [];
-const recentGxAwards = recentGxRes.results || [];
-const totalLearners = totalLearnersRow?.cnt ?? leaders.length;
-const myRank = myRankRow?.rank_no ?? null;
-const topThree = leaders.slice(0, 3);
 
 function avatarColor(index: number) {
-  const palette = ["#d97706", "#64748b", "#b45309", "#115e3c", "#2563eb", "#7c3aed", "#0d9488"];
+  const palette = ["#a14d1c", "#52606d", "#8c5319", "#115e3c", "#2b547e", "#5b4b8a", "#186f65"];
   return palette[index % palette.length];
 }
 ---
 
 <BaseLayout
-  title={isLoggedIn ? "积分榜 · GX 币双币激励" : "学习积分榜"}
-  description="软考高项 rkgx.cc 学习积分排行榜 Top 20，每日打卡、阅读笔记、答题复测均可累积学习积分。"
+  title="学习积分榜"
+  description="软考高项 rkgx.cc 学习积分排行榜 Top 20。"
   activeNav="leaderboard"
 >
-  <section class="wrap section-block" style="max-width:980px;">
-    <div class="section-head">
-      <div>
-        <h1 class="serif" style="margin:0;font-size:28px;">学习积分榜 · Top 20</h1>
-        <p class="section-sub">
-          {isLoggedIn ? (
-            <>
-              全站 {totalLearners} 位备考会员 · 次日凌晨 <strong>01:00</strong> 自动结算，前 5 名每人发放 <strong>1 枚 GX 币</strong>（当日积分需超 500）
-            </>
-          ) : (
-            <>全站 {totalLearners} 位备考会员实时学习积分排行 · 登录后查看完整榜单与个人排名</>
-          )}
-        </p>
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        {isLoggedIn ? (
-          <a href="/rewards/" class="btn btn-primary btn-sm">进入 GX 币商城 →</a>
-        ) : (
-          <a href="/login/?next=/leaderboard/" class="btn btn-wechat btn-sm">微信登录冲榜 →</a>
-        )}
-      </div>
-    </div>
-
-    {/* Current User Banner */}
-    {user ? (
-      <div
-        class="card"
-        style="margin-bottom:20px;padding:14px 18px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;background:var(--brand-soft);border-color:var(--brand-ring);"
-      >
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-          <span
-            style="width:32px;height:32px;border-radius:999px;background:var(--brand-solid);color:#fff;display:inline-grid;place-items:center;font-size:13px;font-weight:700;"
-          >
-            {user.nickname.slice(0, 1).toUpperCase()}
-          </span>
-          <div style="font-size:14px;">
-            <strong>{user.nickname}</strong>
-            {myRank !== null && (
-              <span style="margin-left:10px;color:var(--brand);font-weight:700;">总榜第 {myRank} 名</span>
-            )}
-            <span style="margin-left:10px;color:var(--ink-secondary);display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              <strong class="tabular" style="color:var(--accent-amber);">{user.gxCoinsBalance} GX 币</strong>
-              <span style="opacity:0.5;">·</span>
-              <strong class="tabular ic-inline" style="color:var(--brand);"><LucideIcon name="sparkles" size={14} /><span>{user.pointsLifetime} 积分</span></strong>
-              <span style="opacity:0.5;">·</span>
-              <span>连签 {user.checkinStreak} 天</span>
-            </span>
-          </div>
-        </div>
-        <a href="/me/" class="btn btn-secondary btn-sm">修改昵称 / 个人中心</a>
-      </div>
+  <section class="wrap lb-section">
+    {leaders.length === 0 ? (
+      <div class="lb-empty">暂无上榜学员，完成首次签到或阅读即可上榜。</div>
     ) : (
-      <div class="guest-preview-bar" style="margin-bottom:20px;">
-        <span>当前为访客简化版榜单，微信免费登录后可参与每日签到、答题冲榜并查看完整学习激励。</span>
-        <a href="/login/?next=/leaderboard/" class="btn btn-primary btn-sm">立即登录 →</a>
-      </div>
-    )}
-
-    {/* Today's Live Top 5 Race for Tomorrow 01:00 GX Coin (Logged-In Only) */}
-    {isLoggedIn && (
-      <div class="card" style="margin-bottom:22px;border-left:3px solid var(--accent-amber);">
-        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">
-          <div>
-            <h2 class="ic-inline" style="margin:0;font-size:16.5px;"><LucideIcon name="flame" size={17} style="color:var(--accent-amber);" /><span>今日实时前 5 名（{today}）</span></h2>
-            <div style="font-size:12.5px;color:var(--ink-muted);margin-top:2px;">
-              次日凌晨 01:00 自动结算，前 5 名每人发放 <strong>1 枚 GX 币</strong>（当日积分需超 500）并发送站内信通知
-            </div>
-          </div>
-          <span class="badge badge-amber">门槛：当日积分 &gt; 500</span>
-        </div>
-
-        {dailyTop5.length === 0 ? (
-          <div style="font-size:13px;color:var(--ink-muted);padding:8px 0;">
-            今日暂无人获取积分，现在去签到或刷 1 道题即可抢占今日榜首！
-          </div>
-        ) : (
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;">
-            {dailyTop5.map((row, idx) => {
-              const isMe = Boolean(user && user.id === row.user_id);
-              const qualified = row.daily_points > 500;
+      <div class="lb-table-wrap">
+        <table class="lb-table">
+          <thead>
+            <tr>
+              <th style="width:68px;">排名</th>
+              <th>会员昵称</th>
+              {isLoggedIn && <th>学习记录</th>}
+              <th>连续打卡</th>
+              {isLoggedIn && <th style="text-align:right;">GX 币</th>}
+              <th style="text-align:right;">累计积分</th>
+            </tr>
+          </thead>
+          <tbody>
+            {leaders.map((item, idx) => {
+              const rank = idx + 1;
+              const isMe = Boolean(user && user.id === item.id);
+              const rankClass =
+                rank === 1 ? "rk-1" : rank === 2 ? "rk-2" : rank === 3 ? "rk-3" : "";
               return (
-                <div
-                  style={`padding:11px 13px;border-radius:12px;background:var(--bg-subtle);border:1px solid ${
-                    isMe ? "var(--brand)" : "var(--border-hairline)"
-                  };`}
-                >
-                  <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;">
-                    <strong style="color:var(--accent-amber);">#{idx + 1}</strong>
-                    {qualified ? (
-                      <span class="badge badge-ok" style="font-size:10.5px;">+1 GX 币</span>
+                <tr class:list={{ "is-me": isMe }}>
+                  <td class:list={["tabular", "lb-rank", rankClass]}>
+                    {rank <= 3 ? (
+                      <span class="ic-inline">
+                        <LucideIcon name="trophy" size={14} />
+                        <span>{rank}</span>
+                      </span>
                     ) : (
-                      <span class="badge badge-muted" style="font-size:10.5px;">差 {501 - row.daily_points} 分达标</span>
+                      String(rank).padStart(2, "0")
                     )}
-                  </div>
-                  <div style="font-weight:700;font-size:14px;margin-top:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                    {row.nickname}
-                    {isMe && <span class="badge badge-brand" style="margin-left:4px;font-size:10px;">我</span>}
-                  </div>
-                  <div class="tabular" style="font-size:12.5px;color:var(--brand);font-weight:600;margin-top:2px;">
-                    今日 +{row.daily_points} 积分
-                  </div>
-                </div>
+                  </td>
+                  <td>
+                    <div class="lb-user">
+                      <span class="lb-avatar" style={`background:${avatarColor(idx)};`}>
+                        {item.nickname.slice(0, 1).toUpperCase()}
+                      </span>
+                      <div class="lb-user-text">
+                        <strong>{item.nickname}</strong>
+                        {isMe && <span class="badge badge-brand lb-me-tag">我</span>}
+                        {isLoggedIn && item.target_exam && (
+                          <span class="lb-exam">{item.target_exam}</span>
+                        )}
+                      </div>
+                    </div>
+                  </td>
+                  {isLoggedIn && (
+                    <td class="lb-record tabular">
+                      <span>作答 <strong>{item.attempt_count}</strong> 题</span>
+                      <span class="lb-dot">·</span>
+                      <span>完读 <strong>{item.read_count}</strong> 篇</span>
+                    </td>
+                  )}
+                  <td class="tabular lb-streak">
+                    {item.checkin_streak > 0 ? (
+                      <span class="lb-streak-on">{item.checkin_streak} 天</span>
+                    ) : (
+                      <span class="lb-streak-off">0 天</span>
+                    )}
+                  </td>
+                  {isLoggedIn && (
+                    <td class="tabular lb-gx">
+                      <strong>{item.gx_coins_balance} GX</strong>
+                    </td>
+                  )}
+                  <td class="tabular lb-pts">
+                    <strong class="ic-inline">
+                      <LucideIcon name="sparkles" size={14} />
+                      <span>{item.points_lifetime}</span>
+                    </strong>
+                  </td>
+                </tr>
               );
             })}
-          </div>
-        )}
-      </div>
-    )}
-
-    {/* Top 3 Podium Cards */}
-    {topThree.length >= 3 && (
-      <div class="grid-3" style="margin-bottom:20px;">
-        {topThree.map((item, idx) => {
-          const medal = idx === 0 ? "🥇 第 1 名" : idx === 1 ? "🥈 第 2 名" : "🥉 第 3 名";
-          const accent = idx === 0 ? "#d97706" : idx === 1 ? "#64748b" : "#b45309";
-          const isMe = Boolean(user && user.id === item.id);
-          return (
-            <div
-              class="card"
-              style={`padding:18px 20px;border-top:3px solid ${accent};${
-                isMe ? "box-shadow:0 0 0 2px var(--brand-ring);" : ""
-              }`}
-            >
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-                <span class="ic-inline" style={`font-size:13px;font-weight:700;color:${accent};`}><LucideIcon name="trophy" size={15} /><span>第 {idx + 1} 名</span></span>
-                <span class="tabular ic-inline" style="font-size:16px;font-weight:800;color:var(--brand);">
-                  <LucideIcon name="sparkles" size={14} /><span>{item.points_lifetime} 分</span>
-                </span>
-              </div>
-              <div style="display:flex;align-items:center;gap:10px;">
-                <span
-                  style={`width:36px;height:36px;border-radius:999px;background:${avatarColor(idx)};color:#fff;display:inline-grid;place-items:center;font-size:14px;font-weight:700;flex-shrink:0;`}
-                >
-                  {item.nickname.slice(0, 1).toUpperCase()}
-                </span>
-                <div style="min-width:0;">
-                  <div style="font-weight:700;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                    {item.nickname}
-                    {isMe && <span class="badge badge-brand" style="margin-left:6px;font-size:11px;">我</span>}
-                  </div>
-                  <div style="font-size:12px;color:var(--ink-muted);margin-top:2px;">
-                    {isLoggedIn
-                      ? `${item.gx_coins_balance} GX 币 · 作答 ${item.attempt_count} · 完读 ${item.read_count}`
-                      : `连签 ${item.checkin_streak} 天`}
-                  </div>
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    )}
-
-    {/* Full Top 20 Leaderboard Table (Simplified for Guests, Full for Logged-In) */}
-    <div class="card" style="padding:0;overflow:hidden;margin-bottom:22px;">
-      {leaders.length === 0 ? (
-        <div style="padding:36px;text-align:center;color:var(--ink-muted);">
-          暂无上榜学员，完成首次签到或阅读即可登顶榜首！
-        </div>
-      ) : (
-        <div class="table-scroll">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th style="width:72px;">排名</th>
-                <th>会员昵称</th>
-                {isLoggedIn && <th>学习记录</th>}
-                <th>连续打卡</th>
-                {isLoggedIn && <th style="text-align:right;">GX 币</th>}
-                <th style="text-align:right;">累计积分</th>
-              </tr>
-            </thead>
-            <tbody>
-              {leaders.map((item, idx) => {
-                const rank = idx + 1;
-                const isMe = Boolean(user && user.id === item.id);
-                return (
-                  <tr style={isMe ? "background:var(--brand-soft);" : undefined}>
-                    <td class="mono tabular" style="font-weight:700;">
-                      {rank === 1 ? "🥇 1" : rank === 2 ? "🥈 2" : rank === 3 ? "🥉 3" : String(rank).padStart(2, "0")}
-                    </td>
-                    <td>
-                      <div style="display:flex;align-items:center;gap:9px;">
-                        <span
-                          style={`width:28px;height:28px;border-radius:999px;background:${avatarColor(idx)};color:#fff;display:inline-grid;place-items:center;font-size:12px;font-weight:700;flex-shrink:0;`}
-                        >
-                          {item.nickname.slice(0, 1).toUpperCase()}
-                        </span>
-                        <div>
-                          <strong style="font-size:14px;">{item.nickname}</strong>
-                          {isMe && <span class="badge badge-brand" style="margin-left:6px;font-size:11px;">我</span>}
-                          {isLoggedIn && item.target_exam && (
-                            <span style="margin-left:8px;font-size:11.5px;color:var(--ink-muted);">
-                              {item.target_exam}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </td>
-                    {isLoggedIn && (
-                      <td style="font-size:13px;color:var(--ink-secondary);white-space:nowrap;">
-                        <span class="tabular">作答 <strong>{item.attempt_count}</strong> 题</span>
-                        <span style="margin:0 6px;color:var(--border-strong);">·</span>
-                        <span class="tabular">完读 <strong>{item.read_count}</strong> 篇</span>
-                      </td>
-                    )}
-                    <td class="tabular" style="font-size:13px;white-space:nowrap;">
-                      {item.checkin_streak > 0 ? (
-                        <span class="badge badge-ok">{item.checkin_streak} 天</span>
-                      ) : (
-                        <span style="color:var(--ink-muted);">0 天</span>
-                      )}
-                    </td>
-                    {isLoggedIn && (
-                      <td class="tabular" style="text-align:right;white-space:nowrap;">
-                        <strong style="color:var(--accent-amber);">{item.gx_coins_balance} GX</strong>
-                      </td>
-                    )}
-                    <td class="tabular" style="text-align:right;white-space:nowrap;">
-                      <strong class="ic-inline" style="font-size:15px;color:var(--brand);"><LucideIcon name="sparkles" size={14} /><span>{item.points_lifetime}</span></strong>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
-
-    {/* Recent Daily 01:00 GX Coin Award History (Logged-In Only) */}
-    {isLoggedIn && recentGxAwards.length > 0 && (
-      <div class="card">
-        <h2 style="margin:0 0 12px;font-size:16.5px;">最近每日 01:00 GX 币发放记录</h2>
-        <div style="display:grid;gap:8px;">
-          {recentGxAwards.map((aw) => (
-            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;border-radius:10px;background:var(--bg-subtle);font-size:13px;">
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <span class="mono badge badge-muted">{aw.biz_date}</span>
-                <span class="badge badge-amber">日榜第 {aw.rank_no} 名</span>
-                <strong>{aw.nickname}</strong>
-                {aw.daily_points !== null && (
-                  <span style="color:var(--ink-muted);">（当日 {aw.daily_points} 积分）</span>
-                )}
-              </div>
-              <strong class="tabular" style="color:var(--accent-amber);">+{aw.delta} GX 币</strong>
-            </div>
-          ))}
-        </div>
+          </tbody>
+        </table>
       </div>
     )}
   </section>
 </BaseLayout>
+
+<style>
+  .lb-section {
+    max-width: 980px;
+    padding-top: 24px;
+    padding-bottom: 44px;
+  }
+
+  .lb-empty {
+    padding: 48px 16px;
+    text-align: center;
+    color: var(--ink-muted);
+    font-size: 14px;
+  }
+
+  .lb-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  .lb-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+  }
+
+  .lb-table th,
+  .lb-table td {
+    padding: 13px 12px;
+    text-align: left;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+
+  .lb-table th {
+    padding-top: 8px;
+    padding-bottom: 10px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink-muted);
+    white-space: nowrap;
+  }
+
+  .lb-table tbody tr {
+    transition: background 0.14s ease;
+  }
+
+  .lb-table tbody tr:hover {
+    background: var(--bg-subtle);
+  }
+
+  .lb-table tbody tr.is-me {
+    background: var(--brand-soft);
+  }
+
+  .lb-rank {
+    font-weight: 700;
+    color: var(--ink-muted);
+    white-space: nowrap;
+  }
+
+  .lb-rank.rk-1 {
+    color: var(--accent-amber);
+  }
+
+  .lb-rank.rk-2 {
+    color: var(--ink-primary);
+  }
+
+  .lb-rank.rk-3 {
+    color: #8c5319;
+  }
+
+  .lb-user {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .lb-avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    color: #fff;
+    display: inline-grid;
+    place-items: center;
+    font-size: 12px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+
+  .lb-user-text {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .lb-user-text strong {
+    font-size: 14px;
+    color: var(--ink-primary);
+  }
+
+  .lb-me-tag {
+    font-size: 11px;
+    padding: 1px 7px;
+  }
+
+  .lb-exam {
+    font-size: 12px;
+    color: var(--ink-muted);
+  }
+
+  .lb-record {
+    font-size: 13px;
+    color: var(--ink-secondary);
+    white-space: nowrap;
+  }
+
+  .lb-dot {
+    margin: 0 6px;
+    color: var(--ink-muted);
+    opacity: 0.55;
+  }
+
+  .lb-streak {
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .lb-streak-on {
+    color: var(--brand);
+    font-weight: 600;
+  }
+
+  .lb-streak-off {
+    color: var(--ink-muted);
+  }
+
+  .lb-gx {
+    text-align: right !important;
+    white-space: nowrap;
+    color: var(--accent-amber);
+  }
+
+  .lb-pts {
+    text-align: right !important;
+    white-space: nowrap;
+    font-size: 15px;
+    color: var(--brand);
+  }
+</style>
