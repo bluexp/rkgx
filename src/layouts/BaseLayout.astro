@@ -186,6 +186,10 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
               {versionLabel}
             </div>
           )}
+          <div class="footer-open-source">
+            <span>网站代码采用 <a href="https://github.com/bluexp/rkgx/blob/main/LICENSE">MIT 许可证</a></span>
+            <a href="https://github.com/bluexp/rkgx">查看 GitHub 源码，欢迎点个 Star</a>
+          </div>
         </div>
         <nav class="footer-links" aria-label="关于与支持">
           <a href="/blog/nine-years-journey/">关于本站</a>
@@ -265,6 +269,12 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
     gap: 5px;
   }
 
+  .footer-open-source {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+  }
+
   .footer-links {
     display: flex;
     flex-wrap: wrap;
@@ -296,12 +306,14 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
     }
   }
 
-  .footer-links a {
+  .footer-links a,
+  .footer-open-source a {
     text-decoration: underline;
     text-underline-offset: 3px;
   }
 
-  .footer-links a:hover {
+  .footer-links a:hover,
+  .footer-open-source a:hover {
     color: var(--brand);
   }
 

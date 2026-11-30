@@ -1,5 +1,6 @@
 """Stage the approved note crops and original diagrams for the website build."""
 
+import argparse
 import hashlib
 import json
 import math
@@ -206,8 +207,14 @@ def validate_anchors(articles, links):
                 raise ValueError(f"{article_id} anchor matched {len(hits)} paragraphs: {prefix}")
 
 
+def ensure_manifest():
+    if not MANIFEST.exists():
+        MANIFEST.write_text('{"links":{},"media":{}}\n', encoding="utf-8")
+
+
 def main():
     if not SYNC.is_dir():
+        ensure_manifest()
         print("No local article media source directory. Using any existing generated assets.")
         return
 
@@ -254,4 +261,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ensure-manifest", action="store_true")
+    if parser.parse_args().ensure_manifest:
+        ensure_manifest()
+    else:
+        main()

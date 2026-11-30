@@ -4,11 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "predev": "python3 scripts/prepare_article_media.py --ensure-manifest",
     "dev": "astro dev",
     "build": "python3 scripts/prepare_article_media.py && astro build",
     "preview": "wrangler dev",
     "deploy": "npm run build && wrangler deploy --keep-vars",
     "cf-typegen": "wrangler types",
+    "precheck": "python3 scripts/prepare_article_media.py --ensure-manifest",
     "check": "tsc --noEmit",
     "db:migrate:local": "wrangler d1 migrations apply rkgx-content --local && wrangler d1 migrations apply rkgx-user --local && wrangler d1 migrations apply rkgx-expert-updates --local",
     "db:seed:local": "python3 scripts/export_content.py && wrangler d1 execute rkgx-content --local --file=data/seed_content.sql",

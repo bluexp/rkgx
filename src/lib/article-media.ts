@@ -1,3 +1,5 @@
+import data from "./article-media-data.json";
+
 export { WEB_ARTICLE_PREVIEW_COUNT as ARTICLE_PREVIEW_COUNT } from "./article-routes";
 export const ARTICLE_MEDIA_BUILD = "1.0.3";
 export const ARTICLE_MEDIA_ROUTE = "/api/article-media/";
@@ -6,10 +8,9 @@ export const ARTICLE_ASSET_FOLDER = "/__rkgx_article_assets/";
 type Reference = { after: string; title?: string; figures: string[] };
 type Media = { file: string; label: string; caption: string; width: number; height: number };
 type Panel = { id: string; title: string; items: (Media & { url: string })[] };
-type Manifest = { links: Record<string, Reference[]>; media: Record<string, Media> };
 
-const manifests = import.meta.glob<{ default: Manifest }>("./article-media-data.json", { eager: true });
-const { links, media }: Manifest = manifests["./article-media-data.json"]?.default ?? { links: {}, media: {} };
+const links: Record<string, Reference[]> = data.links;
+const media: Record<string, Media> = data.media;
 const entities: Record<string, string> = {
   "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#x27;": "'", "&#39;": "'", "&nbsp;": " ",
 };
