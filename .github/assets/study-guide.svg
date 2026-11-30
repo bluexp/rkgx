@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="288" viewBox="0 0 1200 288" role="img" aria-labelledby="title desc">
+  <title id="title">GX · rkgx.cc</title>
+  <desc id="desc">An open project management handbook with a dependency diagram and a Gantt chart.</desc>
+  <style>
+    .paper { fill: #faf9f5 }
+    .leaf { fill: #eaf3ee }
+    .ink { fill: #141413 }
+    .pine { fill: #115e3c }
+    .muted { fill: #4a4945 }
+    .ruling { stroke: #c5d5ca }
+    .edge { stroke: #286447 }
+  </style>
+  <defs>
+    <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1.15" class="ruling" stroke-width=".7" fill="none"/>
+    </pattern>
+    <linearGradient id="brand" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#157347"/>
+      <stop offset="1" stop-color="#0f5335"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="288" class="paper"/>
+  <g transform="translate(54 39)">
+    <rect width="48" height="48" rx="11" fill="url(#brand)"/>
+    <text x="24" y="31" text-anchor="middle" fill="#fff" font-family="Helvetica,Arial,sans-serif" font-size="20" font-weight="bold">GX</text>
+    <text x="67" y="33" class="pine" font-family="'PingFang SC','Microsoft YaHei',sans-serif" font-size="26" font-weight="600" letter-spacing="2">软考高项自学站</text>
+    <text x="-3" y="138" class="ink" font-family="Georgia,'Times New Roman',serif" font-size="98" letter-spacing="-5">rkgx.cc</text>
+    <path d="M0 181h48" class="edge" stroke-width="3"/>
+    <text x="0" y="218" class="muted" font-family="Helvetica,Arial,sans-serif" font-size="22">Information System Project Manager</text>
+  </g>
+  <g transform="translate(665 0)">
+    <rect x="0" y="20" width="493" height="249" fill="url(#grid)"/>
+    <g fill="none" class="ruling" stroke-width="1.5">
+      <path d="M10 82V34h48m371 220h51v-48M117 258l290-156M22 144l204-110" stroke-dasharray="5 7"/>
+    </g>
+    <!-- The spine and page edges share a single perspective. -->
+    <g stroke-linejoin="round">
+      <path d="M42 121l151-44 157-43 100 114v10l-154 52q-9 5-16 3l-143 41-95-113z" class="pine"/>
+      <path d="M49 120q90-38 146-44 68-38 152-46l94 111v12q-82 13-148 50l-10 3q-53 5-143 43l-91-110z" class="leaf edge" stroke-width="2"/>
+      <path d="M56 137l85 103q74-31 143-42 72-38 152-50m-292 96q83-35 142-41" fill="none" class="edge" stroke-width="1.1"/>
+      <path d="M49 118q90-43 146-45l93 113q-58 2-147 45z" class="paper edge" stroke-width="2.5"/>
+      <path d="M195 73q55-43 153-52l94 114q-97 9-154 51z" class="paper edge" stroke-width="2.5"/>
+      <path d="M201 75q55-38 144-48m-50 152q50-35 139-48" fill="none" class="ruling" stroke-width="1.8"/>
+      <!-- A precedence network on the left page. -->
+      <g transform="matrix(.98,-.35,.64,.77,83,121)" class="edge">
+        <path d="M0 0h87m-87 6h61" fill="none" stroke-width="2"/>
+        <path d="M11 41h19l14-17h31l13 17h16M29 41l15 18h31l13-18" fill="none" stroke-width="2.6"/>
+        <g class="paper" stroke-width="2.4">
+          <circle cx="9" cy="41" r="5"/><circle cx="49" cy="24" r="5"/><circle cx="69" cy="59" r="5"/><circle cx="105" cy="41" r="5"/>
+        </g>
+        <path d="M0 82h110m-110 8h77" class="ruling" fill="none" stroke-width="2"/>
+      </g>
+      <!-- A short schedule on the facing page. -->
+      <g transform="matrix(.99,-.32,.67,.80,234,76)">
+        <path d="M0 0h68" class="edge" stroke-width="3"/>
+        <path d="M0 23h95m-95 16h95m-95 16h95" class="ruling" fill="none" stroke-width="2"/>
+        <path d="M2 23h29m-6 16h37m-7 16h32" class="edge" fill="none" stroke-width="5"/>
+      </g>
+    </g>
+  </g>
+</svg>
