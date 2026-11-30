@@ -1,5 +1,6 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
+import { questionListStem } from "@/lib/security";
 
 const user = Astro.locals.user;
 const dbUser = Astro.locals.runtime.env.DB_USER;
@@ -48,7 +49,7 @@ const REASON_LABEL: Record<string, string> = {
 };
 ---
 
-<BaseLayout title="错题复习" activeNav="review">
+<BaseLayout title="错题复习" activeNav="review" wrapMobileHeader>
   <section class="wrap section-block">
     <div class="section-head">
       <div>
@@ -89,8 +90,8 @@ const REASON_LABEL: Record<string, string> = {
                   错 {item.wrong_count} 次 · {item.due_at.slice(0, 10)}
                 </span>
               </div>
-              <div style="font-size:15px;color:var(--ink-primary);">
-                {item.stem ? (item.stem.length > 130 ? item.stem.slice(0, 130) + "…" : item.stem) : item.question_id}
+              <div class="review-question-stem" style="font-size:15px;color:var(--ink-primary);overflow-wrap:anywhere;">
+                {item.stem ? questionListStem(item.stem) : item.question_id}
               </div>
             </a>
           );

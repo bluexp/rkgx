@@ -1,5 +1,4 @@
 import { getCachedChapters } from "./cache";
-import { questionStemPreview } from "./security";
 
 export async function getOriginalPracticeChapters(db: D1Database) {
   const [chapters, counts] = await Promise.all([
@@ -42,14 +41,4 @@ export async function getOriginalPracticeSectionNames(db: D1Database, chapter?: 
 
 export function originalPracticeSectionCode(section: string) {
   return section.split(".").slice(0, 2).join(".");
-}
-
-export function originalPracticeStemPreview(stem: string) {
-  const text = stem.replace(/\s+/g, " ").trim();
-  const sentenceEnd = text.search(/[。！？]/);
-  const limit = 60;
-  if (sentenceEnd >= 0 && sentenceEnd < text.length - 1 && sentenceEnd < limit) {
-    return text.slice(0, sentenceEnd + 1);
-  }
-  return questionStemPreview(text, limit);
 }

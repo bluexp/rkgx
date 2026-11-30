@@ -1,6 +1,6 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
-import { FREE_QUESTION_LIMIT, getFreeGuestQuestionIds, questionStemPreview } from "@/lib/security";
+import { FREE_QUESTION_LIMIT, getFreeGuestQuestionIds, questionListStem } from "@/lib/security";
 
 const db = Astro.locals.runtime.env.DB_CONTENT;
 const dbUser = Astro.locals.runtime.env.DB_USER;
@@ -78,7 +78,7 @@ function paperTitle(p: { year: number; term: string; batch: number }) {
 }
 ---
 
-<BaseLayout title="题库 · 历年真题与专题" activeNav="exams">
+<BaseLayout title="题库 · 历年真题与专题" activeNav="exams" wrapMobileHeader={Boolean(activePaper)}>
   <section class="wrap section-block">
     <div class="section-head">
       <div>
@@ -184,7 +184,7 @@ function paperTitle(p: { year: number; term: string; batch: number }) {
                   >
                     {locked ? "🔒" : String(q.source_number).padStart(2, "0")}
                   </span>
-                  <div class="q-row-stem">{locked || user ? questionStemPreview(q.stem) : q.stem}</div>
+                  <div class="q-row-stem">{questionListStem(q.stem, locked)}</div>
                   <div class="q-row-meta">
                     {!locked && !q.is_scorable && <span class="badge badge-amber">不计分</span>}
                     {q.section_code && <span class="badge badge-muted mono">{q.section_code}</span>}

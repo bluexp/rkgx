@@ -1,6 +1,6 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
-import { FREE_QUESTION_LIMIT, getFreeGuestQuestionIds, questionStemPreview } from "@/lib/security";
+import { FREE_QUESTION_LIMIT, getFreeGuestQuestionIds, questionListStem } from "@/lib/security";
 
 const db = Astro.locals.runtime.env.DB_CONTENT;
 const user = Astro.locals.user;
@@ -44,7 +44,7 @@ const studyLinks = studyRes.results || [];
 const firstQuestion = list.find((q) => !freeIds || freeIds.has(q.id));
 ---
 
-<BaseLayout title={`第${activeChapter}章 章节练习`} activeNav="exams">
+<BaseLayout title={`第${activeChapter}章 章节练习`} activeNav="exams" wrapMobileHeader>
   <section class="wrap section-block">
     <div class="section-head">
       <div>
@@ -115,7 +115,7 @@ const firstQuestion = list.find((q) => !freeIds || freeIds.has(q.id));
             <a href={href} class:list={["q-row", { "is-locked": locked }]}>
               <span class="q-num">{locked ? "🔒" : String(idx + 1).padStart(2, "0")}</span>
               <div>
-                <div class="q-row-stem">{locked || user ? questionStemPreview(q.stem) : q.stem}</div>
+                <div class="q-row-stem">{questionListStem(q.stem, locked)}</div>
                 <div style="font-size:11.5px;color:var(--ink-muted);margin-top:3px;">
                   {q.bank_type === "original" ? "原创题" : "历年真题"} · {q.source_label}
                 </div>

@@ -80,7 +80,7 @@ def run(base_url: str, test_dev_auth: bool = False) -> None:
         ("/exams/cases/", "下午案例分析"),
         ("/exams/cases/2026-1-1-case-001/", "我的答题草稿"),
         ("/exams/cases/2023-1-0-case-001/", "登录后查看完整案例与参考答案"),
-        ("/exams/original/", "24 章原创练习"),
+        ("/exams/original/", "24 章 · 192 道原创练习"),
         ("/exams/textbook/", "教材课后题答案核对"),
         ("/exams/calculations/", "计算题 10 大专题"),
         ("/exams/supplement/", "超纲新题专题"),

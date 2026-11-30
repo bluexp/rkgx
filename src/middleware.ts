@@ -31,7 +31,7 @@ function buildNormalizedCacheUrl(url: URL, contentStamp: string): string {
     }
   }
   const article = /^\/(study|notes)\/(?:\d+|r-[0-9a-f]{16})\/$/.test(url.pathname);
-  normalized.searchParams.set("__cv", `${isOriginalIndex ? 4 : 3}:${contentStamp}${article ? `:${ARTICLE_MEDIA_BUILD}` : ""}`);
+  normalized.searchParams.set("__cv", `5:${contentStamp}${article ? `:${ARTICLE_MEDIA_BUILD}` : ""}`);
   return normalized.toString();
 }
 

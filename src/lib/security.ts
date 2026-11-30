@@ -255,6 +255,13 @@ export function questionStemPreview(stem: string, limit = 18): string {
   return chars.length ? `${chars.slice(0, Math.min(limit, chars.length - 1)).join("")}…` : "";
 }
 
+export function questionListStem(stem: string, locked = false): string {
+  if (locked) return questionStemPreview(stem);
+  const text = stem.replace(/\s+/g, " ").trim();
+  const firstPeriod = text.indexOf("。");
+  return firstPeriod === -1 ? text : text.slice(0, firstPeriod + 1);
+}
+
 export async function userWatermark(dbUser: D1Database, userId: string | undefined, secret: string | undefined): Promise<string> {
   if (!userId || !secret) return "";
   const encoder = new TextEncoder();

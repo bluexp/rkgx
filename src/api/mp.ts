@@ -9,11 +9,11 @@ import { essayPeriod, listEssayMaterials, readEssayMaterial } from "@/lib/essay-
 import { readExpertVersionHistory } from "@/lib/expert-versions";
 import {
   getOriginalPracticeChapters, getOriginalPracticeSectionNames, originalPracticeCategories,
-  originalPracticeSectionCode, originalPracticeStemPreview,
+  originalPracticeSectionCode,
 } from "@/lib/original-practice";
 import {
   checkContentScrapeGuard, contentLimitResponse, getFreeGuestQuestionIds,
-  isFreeGuestQuestion, questionStemPreview, userWatermark, watermarkHtml, watermarkText,
+  isFreeGuestQuestion, questionListStem, userWatermark, watermarkHtml, watermarkText,
 } from "@/lib/security";
 
 export interface MpBindings {
@@ -541,7 +541,7 @@ mpApp.get("/questions", async (c) => {
     user ? Promise.resolve(null) : getFreeGuestQuestionIds(db),
     db.prepare(
       `SELECT id, bank_type, paper_id, chapter_code, section_code, textbook_print_page, source_number,
-              source_label, question_type, substr(stem, 1, 19) AS stem${practice ? ", stem AS practice_stem" : ""}
+              source_label, question_type, stem
        FROM questions WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`
     ).bind(...binds, withPagination ? limit : paperId || chapter ? -1 : 250, offset)
     .all<{
@@ -555,7 +555,6 @@ mpApp.get("/questions", async (c) => {
       source_label: string;
       question_type: string;
       stem: string;
-      practice_stem?: string;
     }>(),
     practice ? getOriginalPracticeSectionNames(db, chapter) : null,
   ]);
@@ -582,7 +581,7 @@ mpApp.get("/questions", async (c) => {
   const items = rows.map((q, idx) => {
     const locked = freeIds !== null && !freeIds.has(q.id);
     const sectionCode = originalPracticeSectionCode(q.section_code);
-    const stemPreview = questionStemPreview(q.stem);
+    const stemPreview = questionListStem(q.stem, locked);
     return {
       id: q.id,
       index: offset + idx + 1,
@@ -600,9 +599,7 @@ mpApp.get("/questions", async (c) => {
       ...(practice ? {
         practiceSection: sectionCode,
         practiceSectionTitle: sectionNames?.get(sectionCode) || "",
-        practicePreview: q.practice_stem && !locked
-          ? isGuest ? q.practice_stem : originalPracticeStemPreview(q.practice_stem)
-          : stemPreview,
+        practicePreview: stemPreview,
       } : {}),
     };
   });
@@ -1055,7 +1052,7 @@ mpApp.get("/review", async (c) => {
       isDue,
       wrongCount: r.wrong_count,
       sourceLabel: q?.source_label || r.question_id,
-      stemPreview: (q?.stem || "").replace(/\s+/g, " ").trim().slice(0, 96),
+      stemPreview: questionListStem(q?.stem || ""),
       bankType: q?.bank_type || "general",
       textbookPrintPage: q?.textbook_print_page ?? null,
     };

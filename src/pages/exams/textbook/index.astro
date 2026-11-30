@@ -1,6 +1,6 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
-import { FREE_QUESTION_LIMIT, getFreeGuestQuestionIds, questionStemPreview } from "@/lib/security";
+import { FREE_QUESTION_LIMIT, getFreeGuestQuestionIds, questionListStem } from "@/lib/security";
 
 const db = Astro.locals.runtime.env.DB_CONTENT;
 const user = Astro.locals.user;
@@ -45,7 +45,7 @@ const STATUS_MAP: Record<string, { label: string; cls: string }> = {
 };
 ---
 
-<BaseLayout title="教材课后题答案核对" activeNav="exams">
+<BaseLayout title="教材课后题答案核对" activeNav="exams" wrapMobileHeader>
   <section class="wrap section-block">
     <div class="section-head">
       <div>
@@ -92,7 +92,7 @@ const STATUS_MAP: Record<string, { label: string; cls: string }> = {
           <a href={href} class:list={["q-row", { "is-locked": locked }]}>
             <span class="q-num">{locked ? "🔒" : String(idx + 1).padStart(2, "0")}</span>
             <div>
-              <div class="q-row-stem">{locked || user ? questionStemPreview(q.stem) : q.stem}</div>
+              <div class="q-row-stem">{questionListStem(q.stem, locked)}</div>
               <div style="font-size:11.5px;color:var(--ink-muted);margin-top:3px;">{q.source_label}</div>
             </div>
             <div class="q-row-meta">

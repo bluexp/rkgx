@@ -1,10 +1,10 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
 import Icon from "@/components/Icon";
-import { FREE_QUESTION_LIMIT, getFreeGuestQuestionIds, questionStemPreview } from "@/lib/security";
+import { FREE_QUESTION_LIMIT, getFreeGuestQuestionIds, questionListStem } from "@/lib/security";
 import {
   getOriginalPracticeChapters, getOriginalPracticeSectionNames, originalPracticeCategories,
-  originalPracticeSectionCode, originalPracticeStemPreview,
+  originalPracticeSectionCode,
 } from "@/lib/original-practice";
 
 type PracticeQuestion = {
@@ -128,13 +128,10 @@ const SectionHeading = showingAll ? "h3" : "h2";
                     {questions.map((question) => {
                       const locked = freeIds !== null && !freeIds.has(question.id);
                       const target = `/exams/questions/${encodeURIComponent(question.id)}/?chapter=${encodeURIComponent(question.chapter_code)}&from=original`;
-                      const stem = locked || (showingAll && !isGuest)
-                        ? questionStemPreview(question.stem)
-                        : isGuest ? question.stem : originalPracticeStemPreview(question.stem);
                       return (
                         <li>
                           <a class="practice-question" href={locked ? `/login/?next=${encodeURIComponent(target)}` : target}>
-                            <span class="practice-stem">{stem}</span>
+                            <span class="practice-stem">{questionListStem(question.stem, locked)}</span>
                             <span class="practice-question-meta">
                               <span class="practice-question-number tabular">第 {question.source_number} 题</span>
                               {question.section_code && <span class="tabular">{question.section_code}</span>}
