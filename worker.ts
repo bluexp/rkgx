@@ -12,6 +12,7 @@ import { yesterdayBeijingDate } from "./src/lib/points";
 import { applySecurityHeaders, cleanupExpiredSecurityRecords, contentLimitResponse, getClientIp } from "./src/lib/security";
 import { getSessionUser } from "./src/lib/auth";
 import { ARTICLE_ASSET_FOLDER, ARTICLE_MEDIA_ROUTE, ARTICLE_PREVIEW_COUNT, hasArticleMedia } from "./src/lib/article-media";
+import { serveArticleAudioControl } from "./src/lib/article-audio-access";
 
 let lastCheckedSettledDate = "";
 let lastSecurityCleanupDate = "";
@@ -88,6 +89,8 @@ export default {
       maybeCleanupSecurity(env, ctx);
     }
     const path = url.pathname;
+    const audioResponse = await serveArticleAudioControl(request, path, env);
+    if (audioResponse) return audioResponse;
     try {
       if (decodeURIComponent(path).startsWith(ARTICLE_ASSET_FOLDER)) {
         return new Response(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
@@ -97,7 +100,7 @@ export default {
     }
     const api = path.startsWith("/api/");
     const protect = path !== "/api/v1/auth/wechat/mp-webhook" &&
-      (api || /^\/(study|notes|exams|learn)\//.test(path));
+      (api || /^\/(study|notes|exams|learn|miniapp-code)\//.test(path));
     const { success } = protect
       ? await env.CONTENT_IP_RATE_LIMIT.limit({ key: getClientIp(request) })
       : { success: true };

@@ -36,9 +36,9 @@ export default function CompleteArticleButton({ articleId, articleTitle, isLogge
       if (res.ok && data.ok) {
         setDone(true);
         if (data.awarded && data.awarded > 0) {
-          setFeedback(`+${data.awarded} 积分已到账（当前可用 ${data.balance} 分）`);
+          setFeedback(`+${data.awarded} 学分已到账（当前可用 ${data.balance} 分）`);
         } else if (data.capped) {
-          setFeedback("已标记学完（今日阅读积分已达上限 100 分）");
+          setFeedback("已标记学完（今日阅读学分已达上限 100 分）");
         } else {
           setFeedback("本篇已完成学习记录");
         }
@@ -64,19 +64,19 @@ export default function CompleteArticleButton({ articleId, articleTitle, isLogge
         <div style="font-size:13px;color:var(--ink-secondary);margin-top:2px;">
           {feedback ||
             (isLoggedIn
-              ? "标记读完可获 +10 积分（每日上限 100 分）。"
-              : "微信登录后可记录阅读进度并累积学习积分。")}
+              ? "标记读完可获 +10 学分（每日上限 100 分）。"
+              : "微信登录后可记录阅读进度并累积学分。")}
         </div>
       </div>
 
       <div style="display:flex;gap:8px;align-items:center;">
         {done ? (
           <a href="/rewards/" class="btn btn-secondary btn-sm">
-            查看积分 →
+            查看学分 →
           </a>
         ) : (
           <button type="button" class="btn btn-primary btn-sm" disabled={busy} onClick={markComplete}>
-            {busy ? "提交中…" : isLoggedIn ? "标记已读完 (+10 积分)" : "登录后标记已读"}
+            {busy ? "提交中…" : isLoggedIn ? "标记已读完 (+10 学分)" : "登录后标记已读"}
           </button>
         )}
       </div>

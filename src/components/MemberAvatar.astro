@@ -1,0 +1,25 @@
+---
+import { avatarByUrl } from "@/lib/avatars";
+
+interface Props {
+  url: string;
+  nickname: string;
+  size: number;
+  color?: string;
+  square?: boolean;
+}
+
+const { url, nickname, size, color = "var(--brand-solid)", square = false } = Astro.props;
+const avatar = avatarByUrl(url);
+---
+<span class="member-avatar" aria-hidden="true" style={{
+  width: `${size}px`, height: `${size}px`, borderRadius: square ? "30%" : "50%",
+  background: color, fontSize: `${Math.max(11, Math.round(size * 0.4))}px`,
+}}>
+  {avatar ? <img src={avatar.url} width={size} height={size} alt="" /> : nickname.slice(0, 1).toUpperCase()}
+</span>
+
+<style>
+  .member-avatar { flex: none; display: inline-grid; place-items: center; overflow: hidden; color: #fff; font-weight: 700; }
+  .member-avatar img { display: block; width: 100%; height: 100%; object-fit: cover; }
+</style>

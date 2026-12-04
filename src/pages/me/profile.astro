@@ -1,0 +1,165 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import AccountCredentialsForm from "@/components/AccountCredentialsForm";
+import LucideIcon from "@/components/LucideIcon.astro";
+import MemberAvatar from "@/components/MemberAvatar.astro";
+import ProfileEditor from "@/components/ProfileEditor";
+import { avatarByUrl } from "@/lib/avatars";
+import { genderLabels, parseMemberProfileDetails, provinces, readMemberProfileDetails } from "@/lib/member-profile-details";
+import { beijingDate } from "@/lib/points";
+import { profileUpdateSchema, readProfileRewards, saveProfile } from "@/lib/profile-rewards";
+import { formatStudentNumber } from "@/lib/student-number";
+
+const path = "/me/profile/";
+const user = Astro.locals.user;
+const openReset = Astro.url.searchParams.get("reset") === "1";
+if (!user) return Astro.redirect("/login/?next=" + encodeURIComponent(openReset ? path + "?reset=1#account-security" : path));
+
+const db = Astro.locals.runtime.env.DB_USER;
+const latestMonth = beijingDate().slice(0, 7);
+const [profile, studentNumber, profileRewards, loginId] = await Promise.all([
+  readMemberProfileDetails(db, user.id),
+  db.prepare("SELECT number FROM learner_student_numbers WHERE user_id = ?").bind(user.id).first<number>("number"),
+  readProfileRewards(db, user.id).catch(() => null),
+  db.prepare("SELECT login_id FROM user_credentials WHERE user_id = ?").bind(user.id).first<string>("login_id").catch(() => null),
+]);
+let error = "";
+
+if (Astro.request.method === "POST") {
+  if (Astro.request.headers.get("origin") !== Astro.url.origin) {
+    return new Response("来源校验未通过。", { status: 403 });
+  }
+  const form = await Astro.request.formData().catch(() => null);
+  if (form?.get("account") !== user.id) {
+    return new Response("当前登录账号已变更，请重新打开个人资料。", { status: 400 });
+  }
+  const details = parseMemberProfileDetails(form, latestMonth);
+  const nickname = form.get("nickname");
+  const targetExam = form.get("targetExam");
+  const dailyGoal = Number(form.get("dailyGoal"));
+  // A legacy value can stay as-is when the user only edits another field.
+  const basic = profileUpdateSchema.partial().safeParse({
+    avatarId: form.get("avatarId") || undefined,
+    nickname: nickname === user.nickname ? undefined : nickname,
+    targetExam: targetExam === user.targetExam ? undefined : targetExam,
+    dailyGoal: dailyGoal === user.dailyGoal ? undefined : dailyGoal,
+  });
+  if (details && basic.success) {
+    if (studentNumber === null) details.discoverable_by_number = profile.discoverable_by_number;
+    await saveProfile(db, user.id, {
+      avatarId: basic.data.avatarId,
+      nickname: basic.data.nickname ?? user.nickname,
+      targetExam: basic.data.targetExam ?? user.targetExam,
+      dailyGoal: basic.data.dailyGoal ?? user.dailyGoal,
+    }, details);
+    return Astro.redirect(path + "?saved=1", 303);
+  }
+  Astro.response.status = 400;
+  error = basic.success
+    ? "请使用有效的出生年月、性别和省份后再保存。"
+    : basic.error.issues[0]?.message || "请核对基本资料。";
+}
+---
+
+<BaseLayout title="个人资料" activeNav="me" wrapMobileHeader>
+  <div class="wrap profile-details">
+    <a class="back" href="/me/">返回个人中心</a>
+    <h1 class="serif">个人资料</h1>
+    <div class="identity">
+      <MemberAvatar url={user.avatarUrl} nickname={user.nickname} size={46} square />
+      <div>
+        <strong>{user.nickname}</strong>
+        <div class="tabular detail">学号 {studentNumber === null ? "待分配" : formatStudentNumber(studentNumber)}</div>
+      </div>
+    </div>
+
+    <form method="post" action={path}>
+      <input type="hidden" name="account" value={user.id} />
+      <section aria-labelledby="profile-basics">
+        <h2 id="profile-basics">基本资料</h2>
+        <ProfileEditor
+          client:load
+          initialAvatarId={avatarByUrl(user.avatarUrl)?.id ?? ""}
+          initialNickname={user.nickname}
+          initialTargetExam={user.targetExam}
+          initialDailyGoal={user.dailyGoal}
+          profileRewards={profileRewards}
+        />
+      </section>
+      <section aria-labelledby="profile-visibility">
+        <h2 id="profile-visibility">资料与可见范围</h2>
+        <div class="field">
+          <label for="birth-month">出生年月</label>
+          <input id="birth-month" name="birthMonth" type="month" min="1900-01" max={latestMonth}
+            value={profile.birth_month ?? ""} placeholder="YYYY-MM" />
+          <label class="checkbox"><input type="checkbox" name="showBirthMonth" checked={Boolean(profile.show_birth_month)} /> 允许其他学伴查看出生年月</label>
+        </div>
+        <div class="field">
+          <label for="gender">性别</label>
+          <select id="gender" name="gender">
+            <option value="" selected={profile.gender === null}>未填写</option>
+            {Object.entries(genderLabels).map(([value, label]) => <option value={value} selected={profile.gender === value}>{label}</option>)}
+          </select>
+          <label class="checkbox"><input type="checkbox" name="showGender" checked={Boolean(profile.show_gender)} /> 允许其他学伴查看性别</label>
+        </div>
+        <div class="field">
+          <label for="province">所在省份</label>
+          <select id="province" name="province">
+            <option value="" selected={profile.province === null}>未填写</option>
+            {provinces.map(province => <option value={province} selected={profile.province === province}>{province}</option>)}
+          </select>
+          <label class="checkbox"><input type="checkbox" name="showProvince" checked={Boolean(profile.show_province)} /> 允许其他学伴查看所在省份</label>
+        </div>
+      </section>
+      {studentNumber !== null && (
+        <section aria-labelledby="number-visibility">
+          <h2 id="number-visibility">学号搜索</h2>
+          <label class="checkbox"><input type="checkbox" name="discoverableByNumber" checked={Boolean(profile.discoverable_by_number)} /> 允许其他学伴通过学号找到我</label>
+          <p class="detail">关闭后，其他学伴无法用学号找到你、申请成为学习搭子或确认你为推荐人。</p>
+        </section>
+      )}
+      <div class="actions">
+        <button type="submit" class="btn btn-primary">保存资料</button>
+        {error ? <p class="error" role="alert">{error}</p> : Astro.url.searchParams.get("saved") === "1" && <p class="detail" role="status">资料已保存。</p>}
+      </div>
+    </form>
+
+    <section class="account-security" id="account-security" aria-labelledby="account-security-title">
+      <h2 id="account-security-title">账号与安全</h2>
+      <AccountCredentialsForm client:load initialLoginId={loginId ?? ""} defaultOpen={openReset} />
+      {user.role === "learner" && (
+        <a class="account-deletion btn btn-ghost btn-sm" href="/me/delete/">
+          注销账号 <LucideIcon name="chevron-right" size={14} />
+        </a>
+      )}
+    </section>
+  </div>
+</BaseLayout>
+
+<style>
+  .profile-details { max-width: 640px; padding-block: 32px 64px; }
+  .back { color: var(--brand); font-size: 14px; }
+  h1 { margin: 16px 0 20px; font-size: clamp(30px, 6vw, 42px); }
+  h1::after { content: ""; display: block; width: 28px; height: 2px; margin-top: 10px; background: var(--brand); }
+  .identity, .actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .identity { margin-bottom: 22px; }
+  section { padding-block: 20px; border-top: 1px solid var(--border-hairline); }
+  h2 { margin: 0 0 13px; font-size: 20px; }
+  .field { display: grid; gap: 7px; padding-block: 12px; }
+  .field + .field { border-top: 1px solid var(--border-hairline); }
+  .field > label:not(.checkbox) { font-weight: 600; }
+  input[type="month"], select, .profile-details :global(.profile-editor-field input), .profile-details :global(.profile-editor-field select) { max-width: 18rem; width: 100%; min-height: 40px; padding: 8px 10px; font: inherit; color: var(--ink-primary); background: var(--bg-canvas); border: 1px solid var(--border-strong); border-radius: 6px; }
+  .profile-details :global(.profile-editor-fields) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+  .profile-details :global(.profile-editor-field label) { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; margin-bottom: 6px; font-size: 14px; }
+  @media (max-width: 600px) {
+    .profile-details :global(.profile-editor-fields) { grid-template-columns: 1fr; }
+    .profile-details :global(.profile-editor-field label) { max-width: 18rem; }
+  }
+  .checkbox { display: flex; gap: 8px; align-items: baseline; color: var(--ink-secondary); font-size: 14px; }
+  .checkbox input { accent-color: var(--brand); }
+  .detail { font-size: 14px; color: var(--ink-muted); }
+  .error { color: var(--err); }
+  .actions p { margin: 0; }
+  .account-security { margin-top: 24px; scroll-margin-top: 80px; }
+  .account-deletion { margin-top: 12px; padding-left: 0; color: var(--err); }
+</style>

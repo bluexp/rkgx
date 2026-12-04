@@ -1,0 +1,74 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import { GX_PUBLICATIONS } from "@/lib/gx-publication-options";
+import { listPendingGxPublications, reviewGxPublication } from "@/lib/gx-publications";
+
+const path = "/admin/publications/";
+const admin = Astro.locals.user;
+if (!admin || admin.role !== "admin") return Astro.redirect("/admin/login/");
+Astro.response.headers.set("Cache-Control", "private, no-store");
+
+const db = Astro.locals.runtime.env.DB_USER;
+let error = "";
+if (Astro.request.method === "POST") {
+  if (Astro.request.headers.get("origin") !== Astro.url.origin) return new Response(null, { status: 403 });
+  const form = await Astro.request.formData().catch(() => null);
+  const id = form?.get("id");
+  const status = form?.get("decision");
+  const note = String(form?.get("note") || "").trim();
+  if (form?.get("accountId") !== admin.id || typeof id !== "string" || !/^[a-f0-9]{32}$/.test(id) ||
+      (status !== "published" && status !== "rejected") || note.length > 200 || (status === "rejected" && !note)) {
+    error = "请核对审核操作，退回时需填写原因。";
+  } else {
+    const result = await reviewGxPublication(db, id, status, status === "rejected" ? note : "");
+    if (result === "reviewed") return Astro.redirect(path + (status === "published" ? "?published=1" : "?rejected=1"), 303);
+    error = result === "insufficient" ? "发布者 GX 币不足，记录仍待审核。" : "该记录已处理，请刷新查看。";
+  }
+  Astro.response.status = 400;
+}
+const queue = await listPendingGxPublications(db);
+---
+
+<BaseLayout title="发布审核" activeNav="me" wrapMobileHeader>
+  <section class="wrap review-page">
+    <a href="/admin/">返回管理后台</a>
+    <h1>发布审核</h1>
+    {error && <p role="alert" class="review-error">{error}</p>}
+    {Astro.url.searchParams.has("published") && <p role="status">已通过审核并扣除 GX 币。</p>}
+    {Astro.url.searchParams.has("rejected") && <p role="status">已退回发布。</p>}
+    {queue.length === 0 && <p>暂无待审核的发布。</p>}
+    {queue.map((item) => (
+      <article>
+        <h2>{item.title}</h2>
+        <p class="meta">{GX_PUBLICATIONS[item.kind].label} · {item.author} · {item.city}</p>
+        <p class="body">{item.body}</p>
+        <p class="meta tabular">发布需 {item.gx_cost} GX · 余额 {item.gx_balance} GX</p>
+        <form method="post" action={path}>
+          <input type="hidden" name="accountId" value={admin.id} />
+          <input type="hidden" name="id" value={item.id} />
+          <label>退回原因 <input name="note" type="text" maxlength="200" /></label>
+          <div class="actions">
+            <button type="submit" name="decision" value="rejected" class="btn btn-secondary btn-sm">退回</button>
+            <button type="submit" name="decision" value="published" class="btn btn-primary btn-sm"
+              disabled={item.gx_balance < item.gx_cost}>通过并发布</button>
+          </div>
+        </form>
+      </article>
+    ))}
+  </section>
+</BaseLayout>
+
+<style>
+  .review-page { max-width: 740px; padding-block: 28px 48px; }
+  .review-page > a { color: var(--brand); }
+  h1 { margin: 12px 0 22px; }
+  h2 { margin: 0; font-size: 18px; }
+  article { padding: 18px 0; border-top: 1px solid var(--border-hairline); overflow-wrap: anywhere; }
+  .meta { margin: 5px 0; color: var(--ink-secondary); font-size: 13px; }
+  .body { white-space: pre-wrap; }
+  .review-error { color: var(--err); }
+  form { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+  label { display: grid; gap: 4px; color: var(--ink-secondary); font-size: 13px; }
+  input { min-height: 34px; padding: 4px 8px; border: 1px solid var(--border-hairline); color: var(--ink-primary); background: transparent; }
+  .actions { display: flex; gap: 8px; }
+</style>

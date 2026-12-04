@@ -20,7 +20,10 @@ import {
   verifyPassword,
 } from "@/lib/auth";
 import { mpApp } from "./mp";
+import { profileUpdateSchema, saveProfile } from "@/lib/profile-rewards";
+import { parseStudentNumber } from "@/lib/student-number";
 import { articleBookmarkStateQuery, type ArticleBookmarkState } from "@/lib/bookmarks";
+import { getQuestionProgress } from "@/lib/question-progress";
 import {
   POINT_RULES,
   awardPoints,
@@ -29,8 +32,16 @@ import {
   performDailyCheckin,
   redeemReward,
 } from "@/lib/points";
+import { exchangePointsForGx, MAX_GX_EXCHANGE, POINTS_PER_GX } from "@/lib/gx-exchange";
+import { GX_PUBLICATIONS } from "@/lib/gx-publication-options";
+import {
+  GxPublicationKindSchema, GxPublicationSchema, GxWithdrawalSchema,
+  listGxPublications, submitGxPublication, withdrawGxPublication,
+} from "@/lib/gx-publications";
 import { adjustUserGxCoins, settleDailyTop5GxCoins } from "@/lib/gx-coins";
 import { invalidateLocalContentCache } from "@/lib/cache";
+import { bindMemberReferrer, ensureMemberReferral, findReferrer, readMemberReferral } from "@/lib/member-referrals";
+import { readMemberActivityStats } from "@/lib/member-activity";
 import {
   checkContentScrapeGuard,
   checkRateLimit,
@@ -56,6 +67,9 @@ const PASSWORD_LOGIN_PATH = "/api/v1/auth/password/login";
 const ATTEMPTS_PATH = "/api/v1/attempts";
 const MINIAPP_SESSION_WRITES = new Set([
   "/api/v1/auth/logout",
+  "/api/v1/mp/me/deletion",
+  "/api/v1/mp/me/referrals",
+  "/api/v1/mp/me/partners",
   "/api/v1/me/profile",
   "/api/v1/me/credentials",
   ATTEMPTS_PATH,
@@ -66,6 +80,9 @@ const MINIAPP_SESSION_WRITES = new Set([
   "/api/v1/points/checkin",
   "/api/v1/points/read-complete",
   "/api/v1/rewards/redeem",
+  "/api/v1/rewards/exchange-gx",
+  "/api/v1/rewards/publications",
+  "/api/v1/rewards/publications/withdraw",
   "/api/v1/tickets",
 ]);
 const ARTICLE_VIEW_PATH = /^\/api\/v1\/articles\/[^/]+\/view$/;
@@ -90,6 +107,13 @@ type Bindings = {
 };
 
 const app = new Hono<{ Bindings: Bindings }>().basePath("/api");
+
+const LEARNER_COUNT_COLUMN = "(SELECT count(*) FROM users WHERE role = 'learner') AS learner_count";
+const SITE_STATS_TTL_MS = 10_000;
+let cachedSiteStats: {
+  totals: { learnerCount: number; articleViews: number };
+  expiresAt: number;
+} | undefined;
 
 function isAccountSuspended(error: unknown): boolean {
   return error instanceof Error && /\baccount_suspended\b/.test(error.message);
@@ -195,6 +219,22 @@ app.get("/v1/health", async (c) => {
       cases: cases?.cnt ?? 0,
     },
   });
+});
+
+app.get("/v1/site-stats", async (c) => {
+  if (cachedSiteStats && cachedSiteStats.expiresAt > Date.now()) {
+    return c.json(cachedSiteStats.totals);
+  }
+
+  const row = await c.env.DB_USER.prepare(
+    `SELECT ${LEARNER_COUNT_COLUMN},
+       (SELECT COALESCE(SUM(view_count), 0) FROM article_stats WHERE series IN ('study', 'notes')) AS textbook_article_views`,
+  ).first<{ learner_count: number; textbook_article_views: number }>();
+  if (!row) return c.json({ error: "site_stats_unavailable" }, 503);
+
+  const totals = { learnerCount: row.learner_count, articleViews: row.textbook_article_views };
+  cachedSiteStats = { totals, expiresAt: Date.now() + SITE_STATS_TTL_MS };
+  return c.json(totals);
 });
 
 // ============================================================
@@ -502,10 +542,10 @@ app.post("/v1/auth/wechat/mp-webhook", async (c) => {
     return buildWeChatTextReply(
       [
         "欢迎关注「信息系统项目管理师」，祝你高项备考顺利！",
-        "【RKGX 自学站】RKGX 就是「软考高项」。学习功能永久免费，提供学习笔记、教材改写版、历年真题、案例分析、错题复习和 AI 论文修改。",
-        "【微信小程序】在微信搜索「rkgx」，或扫描网站首页二维码。使用同一微信账号登录，学习记录和积分在网站与小程序之间同步。",
-        `【网页版登录】打开 ${origin}/，点击右上角「登录」，把页面显示的 6 位数字发给本公众号，网页就会自动登录。`,
-        "【开源】网站源码采用 MIT 协议开源。\nhttps://github.com/bluexp/rkgx",
+        "【软考高项自学站】\nhttps://xxxtxmgls.com/\nxxxtxmgls 取自「信息系统项目管理师」的拼音首字母。站内提供学习笔记、教材改写版、历年真题、案例分析、错题复习和 AI 论文修改。",
+        "【微信小程序】在微信搜索「rkgx」，或扫描官网首页的小程序码。使用同一账号登录后，学习记录和学分可在网页和小程序之间同步。",
+        "【网页版登录】\nhttps://xxxtxmgls.com/login/\n把网页上最新的 6 位数字发到本对话框，网页会自动登录。",
+        "【开源】网站源码采用 MIT 许可证。\nhttps://github.com/bluexp/rkgx",
       ].join("\n\n")
     );
   }
@@ -578,23 +618,45 @@ app.post("/v1/auth/wechat/dev-login", async (c) => {
 
 // WeChat Mini Program One-Tap Login (wx.login code -> jscode2session)
 app.post("/v1/auth/wechat/miniapp-login", async (c) => {
-  const body = (await c.req.json().catch(() => ({}))) as { code?: string };
+  const body = (await c.req.json().catch(() => ({}))) as { code?: unknown; referralStudentNumber?: unknown };
   const code = typeof body?.code === "string" ? body.code.trim() : "";
   if (!code || code.length < 4) {
     return c.json({ error: "invalid_code", message: "缺少微信登录临时凭证 code" }, 400);
   }
+
+  const referralNumber = typeof body.referralStudentNumber === "string" ? parseStudentNumber(body.referralStudentNumber) : null;
+  const db = c.env.DB_USER;
+  const completeLogin = async (openid: string, unionid: string | null = null) => {
+    // Use the existing Mini Program identity namespace and referral ledger.
+    const { user, sessionToken } = await upsertWeChatUserAndCreateSession(db, {
+      provider: "mp_oauth",
+      openid: `miniapp:${openid}`,
+      unionid,
+      userAgent: c.req.header("user-agent") || "WeChatMiniProgram",
+    });
+    const payload = { ok: true, token: sessionToken, user };
+    if (referralNumber === null) return c.json(payload);
+
+    try {
+      const referrer = await findReferrer(db, referralNumber);
+      if (!referrer || referrer.id === user.id) return c.json({ ...payload, referralStatus: "skipped" });
+      let member = await ensureMemberReferral(db, user.id);
+      if (!member.referred_at) {
+        await bindMemberReferrer(db, user.id, referralNumber, referrer.id);
+        member = await ensureMemberReferral(db, user.id);
+      }
+      return c.json({ ...payload, referralStatus: member.referrer_id === referrer.id ? "bound" : "skipped" });
+    } catch (_) {
+      return c.json({ ...payload, referralStatus: "unavailable" });
+    }
+  };
 
   const appId = c.env.WECHAT_MINIAPP_APP_ID?.trim();
   const appSecret = c.env.WECHAT_MINIAPP_APP_SECRET?.trim();
 
   if (!appId || !appSecret) {
     if (c.env.DEV_MOCK_WECHAT === "true") {
-      const { user, sessionToken } = await upsertWeChatUserAndCreateSession(c.env.DB_USER, {
-        provider: "mp_oauth",
-        openid: `miniapp:dev_mp_${code.slice(0, 16)}`,
-        userAgent: c.req.header("user-agent") || "WeChatMiniProgram",
-      });
-      return c.json({ ok: true, token: sessionToken, user });
+      return completeLogin(`dev_mp_${code.slice(0, 16)}`);
     }
     return c.json(
       {
@@ -613,39 +675,29 @@ app.post("/v1/auth/wechat/miniapp-login", async (c) => {
       `&js_code=${encodeURIComponent(code)}` +
       `&grant_type=authorization_code`;
 
-    const wxRes = await fetch(wxUrl);
+    const wxRes = await fetch(wxUrl, { redirect: "error" });
     const wxJson = (await wxRes.json().catch(() => ({}))) as {
       openid?: string;
       unionid?: string;
       errcode?: number;
-      errmsg?: string;
     };
 
     if (!wxJson.openid) {
+      const errorCode = Number.isInteger(wxJson.errcode) ? wxJson.errcode : "unknown";
       return c.json(
         {
           error: "wechat_jscode_failed",
-          message: wxJson.errmsg || `微信登录校验失败（errcode: ${wxJson.errcode ?? "unknown"}）`,
+          message: `微信登录校验失败（errcode: ${errorCode}）`,
         },
         401
       );
     }
 
-    // Store under provider='mp_oauth' with 'miniapp:' openid namespace to stay 100% compatible
-    // with existing D1 wechat_identities CHECK constraint (zero table rebuild / zero downtime).
-    const { user, sessionToken } = await upsertWeChatUserAndCreateSession(c.env.DB_USER, {
-      provider: "mp_oauth",
-      openid: `miniapp:${wxJson.openid}`,
-      unionid: wxJson.unionid || null,
-      userAgent: c.req.header("user-agent") || "WeChatMiniProgram",
-    });
-
-    return c.json({ ok: true, token: sessionToken, user });
+    return await completeLogin(wxJson.openid, wxJson.unionid || null);
   } catch (err) {
     if (isAccountSuspended(err)) throw err;
-    const detail = err instanceof Error ? err.message : String(err);
-    console.error("[miniapp-login] failed:", detail);
-    return c.json({ error: "miniapp_login_error", message: `登录服务异常：${detail.slice(0, 120)}` }, 500);
+    console.error("[miniapp-login] WeChat login request failed");
+    return c.json({ error: "miniapp_login_error", message: "微信登录服务暂时异常，请稍后重试。" }, 500);
   }
 });
 
@@ -665,82 +717,20 @@ app.post("/v1/auth/logout", async (c) => {
   });
 });
 
-const ProfileSchema = z.object({
-  nickname: z.string().trim().min(1, "昵称不能为空").max(20, "昵称最多 20 字"),
-  targetExam: z.string().trim().min(2).max(24),
-  dailyGoal: z.number().int().min(5).max(100),
-});
-
 app.post("/v1/me/profile", async (c) => {
   const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
   if (!user) return c.json({ error: "auth_required" }, 401);
-  const parsed = ProfileSchema.safeParse(await c.req.json().catch(() => null));
+  const parsed = profileUpdateSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) {
     return c.json({ error: parsed.error.issues[0]?.message || "资料格式有误" }, 400);
   }
-  const { nickname, targetExam, dailyGoal } = parsed.data;
-  const nicknameChanged = nickname !== user.nickname;
-  const targetExamChanged = targetExam !== user.targetExam;
-  const dailyGoalChanged = dailyGoal !== user.dailyGoal;
-
-  await c.env.DB_USER.prepare(
-    `UPDATE users SET nickname = ?, target_exam = ?, daily_goal = ?, updated_at = datetime('now') WHERE id = ?`
-  )
-    .bind(nickname, targetExam, dailyGoal, user.id)
-    .run();
-
-  const rewards: Array<{ key: string; label: string; points: number }> = [];
-  let latestBalance = user.pointsBalance;
-
-  if (nicknameChanged) {
-    const res = await awardPoints(c.env.DB_USER, {
-      userId: user.id,
-      eventType: "profile",
-      eventKey: "profile:nickname",
-      points: POINT_RULES.PROFILE_NICKNAME,
-      title: "首次修改个人昵称",
-    });
-    latestBalance = res.balance;
-    if (res.awarded > 0) {
-      rewards.push({ key: "nickname", label: "首次修改昵称", points: res.awarded });
-    }
-  }
-
-  if (targetExamChanged) {
-    const res = await awardPoints(c.env.DB_USER, {
-      userId: user.id,
-      eventType: "profile",
-      eventKey: "profile:target_exam",
-      points: POINT_RULES.PROFILE_TARGET_EXAM,
-      title: "首次修改目标考期",
-    });
-    latestBalance = res.balance;
-    if (res.awarded > 0) {
-      rewards.push({ key: "targetExam", label: "首次修改目标考期", points: res.awarded });
-    }
-  }
-
-  if (dailyGoalChanged) {
-    const res = await awardPoints(c.env.DB_USER, {
-      userId: user.id,
-      eventType: "profile",
-      eventKey: "profile:daily_goal",
-      points: POINT_RULES.PROFILE_DAILY_GOAL,
-      title: "首次修改每日目标",
-    });
-    latestBalance = res.balance;
-    if (res.awarded > 0) {
-      rewards.push({ key: "dailyGoal", label: "首次修改每日目标", points: res.awarded });
-    }
-  }
-
-  const pointsAwarded = rewards.reduce((sum, r) => sum + r.points, 0);
-
+  const saved = await saveProfile(c.env.DB_USER, user.id, parsed.data);
   return c.json({
     ok: true,
-    pointsAwarded,
-    rewards,
-    user: { ...user, nickname, targetExam, dailyGoal, pointsBalance: latestBalance },
+    pointsAwarded: saved.rewards.reduce((sum, reward) => sum + reward.points, 0),
+    rewards: saved.rewards,
+    user: { ...user, nickname: parsed.data.nickname, targetExam: parsed.data.targetExam, dailyGoal: parsed.data.dailyGoal,
+      avatarUrl: saved.avatar_url, pointsBalance: saved.points_balance, pointsLifetime: saved.points_lifetime },
   });
 });
 
@@ -797,6 +787,7 @@ app.post("/v1/attempts", async (c) => {
   const normalizedCorrect = question.answer.trim().toUpperCase();
   const isCorrect = question.is_scorable ? normalizedSelected === normalizedCorrect : true;
   let persisted = false;
+  let attemptCount: number | null = null;
   let nextReviewDue: string | null = null;
   let pointsAwarded = 0;
   let pointsBalance: number | null = user?.pointsBalance ?? null;
@@ -807,7 +798,7 @@ app.post("/v1/attempts", async (c) => {
     const now = new Date();
     const nowIso = now.toISOString();
 
-    await c.env.DB_USER.prepare(
+    const insertion = await c.env.DB_USER.prepare(
       `INSERT OR IGNORE INTO attempts (
         id, idempotency_key, user_id, question_id, bank_type, chapter_code, section_code,
         question_version, selected_answer, correct_answer, is_correct, is_guessed,
@@ -834,10 +825,11 @@ app.post("/v1/attempts", async (c) => {
       .run();
 
     persisted = true;
+    const inserted = insertion.meta.changes > 0;
 
     let passedDueReview = false;
     // Update spaced repetition queue (Day +1 if wrong/guessed/viewed-first, Day +7 if stage 1 passed, Stage 3 mastered if stage 2 passed)
-    if (question.is_scorable) {
+    if (inserted && question.is_scorable) {
       const existing = await c.env.DB_USER.prepare(
         "SELECT stage, wrong_count, due_at FROM review_queue WHERE user_id = ? AND question_id = ?"
       )
@@ -878,7 +870,7 @@ app.post("/v1/attempts", async (c) => {
     }
 
     // Award learning points (skip if learner clicked "view solution" without answering)
-    if (!input.viewedSolution) {
+    if (inserted && !input.viewedSolution) {
       if (passedDueReview) {
         const rev = await awardPoints(c.env.DB_USER, {
           userId: user.id,
@@ -916,12 +908,15 @@ app.post("/v1/attempts", async (c) => {
         pointsReasons.push(`达成每日目标 +${goalBonus}`);
       }
     }
+    const progress = await getQuestionProgress(c.env.DB_USER, user.id, [question]);
+    attemptCount = progress.get(question.id)?.count ?? 0;
   }
 
   const explanation = watermarkText(question.explanation, await userWatermark(c.env.DB_USER, user?.id, c.env.SESSION_SECRET));
   return c.json({
     ok: true,
     persisted,
+    attemptCount,
     isScorable: Boolean(question.is_scorable),
     isCorrect,
     correctAnswer: normalizedCorrect,
@@ -1301,6 +1296,8 @@ app.get("/v1/rewards", async (c) => {
 
   return c.json({
     authenticated: Boolean(user),
+    accountId: user?.id ?? null,
+    pointsPerGx: POINTS_PER_GX,
     balance: user?.pointsBalance ?? 0,
     lifetime: user?.pointsLifetime ?? 0,
     gxBalance: user?.gxCoinsBalance ?? 0,
@@ -1312,6 +1309,57 @@ app.get("/v1/rewards", async (c) => {
     gxLedger,
     redemptions,
   });
+});
+
+const rewardsRequestId = z.string().min(16).max(64).regex(/^[a-z0-9-]+$/i);
+const rewardsAccountId = z.string().min(1).max(128);
+const GxExchangeSchema = z.object({
+  accountId: rewardsAccountId,
+  requestId: rewardsRequestId,
+  amount: z.number().int().positive().max(MAX_GX_EXCHANGE),
+});
+
+app.post("/v1/rewards/exchange-gx", async (c) => {
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
+  if (!user) return c.json({ error: "请先登录后再兑换 GX 币。" }, 401);
+  const parsed = GxExchangeSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "请输入有效的 GX 兑换数量。" }, 400);
+  if (parsed.data.accountId !== user.id) return c.json({ error: "登录账号已变更，请重新打开商城。" }, 409);
+  const result = await exchangePointsForGx(c.env.DB_USER, user.id, parsed.data.amount, parsed.data.requestId);
+  return c.json(result, result.ok ? 200 : 409);
+});
+
+app.get("/v1/rewards/publications", async (c) => {
+  const kind = GxPublicationKindSchema.safeParse(c.req.query("kind"));
+  if (!kind.success) return c.json({ error: "发布类别有误。" }, 400);
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
+  c.header("Cache-Control", "private, no-store");
+  const items = user ? await listGxPublications(c.env.DB_USER, user.id, kind.data) : { directory: [], own: [] };
+  return c.json({
+    ...GX_PUBLICATIONS[kind.data], ...items, accountId: user?.id ?? null, gxBalance: user?.gxCoinsBalance ?? 0,
+  });
+});
+
+app.post("/v1/rewards/publications", async (c) => {
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
+  if (!user) return c.json({ error: "请先登录后再提交审核。" }, 401);
+  const parsed = GxPublicationSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message || "请核对发布内容。" }, 400);
+  if (parsed.data.accountId !== user.id) return c.json({ error: "登录账号已变更，请重新打开页面。" }, 409);
+  const result = await submitGxPublication(c.env.DB_USER, user.id, parsed.data);
+  return c.json(result, result.ok ? 200 : 409);
+});
+
+app.post("/v1/rewards/publications/withdraw", async (c) => {
+  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
+  if (!user) return c.json({ error: "请先登录。" }, 401);
+  const parsed = GxWithdrawalSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: "发布记录有误。" }, 400);
+  if (parsed.data.accountId !== user.id) return c.json({ error: "登录账号已变更，请重新打开页面。" }, 409);
+  if (!await withdrawGxPublication(c.env.DB_USER, user.id, parsed.data.id)) {
+    return c.json({ error: "发布记录已变更，请刷新查看。" }, 409);
+  }
+  return c.json({ ok: true });
 });
 
 const RedeemSchema = z.object({
@@ -1403,6 +1451,12 @@ async function requireAdmin(c: { env: Bindings; req: { header: (k: string) => st
   return user;
 }
 
+app.get("/v1/admin/analytics/member-activity", async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  if (!await requireAdmin(c)) return c.json({ error: "forbidden" }, 403);
+  return c.json(await readMemberActivityStats(c.env.DB_USER));
+});
+
 app.post("/v1/admin/content-watermark/lookup", async (c) => {
   if (!await requireAdmin(c)) return c.json({ error: "forbidden" }, 403);
   const parsed = z.object({ sample: z.string().max(20_000) }).safeParse(await c.req.json().catch(() => null));
@@ -1416,50 +1470,97 @@ app.post("/v1/admin/content-watermark/lookup", async (c) => {
   return c.json({ ok: true, account });
 });
 
+async function listAdminUsers(db: D1Database, studentNumber: number | null = null) {
+  const listedUsers = studentNumber === null
+    ? `SELECT id FROM (SELECT id FROM users ORDER BY created_at DESC LIMIT 500)
+       UNION
+       SELECT user_id FROM user_suspensions WHERE suspended_until > unixepoch()`
+    : "SELECT user_id FROM learner_student_numbers WHERE number = ?";
+  // Initial WeChat sign-in writes the same timestamp to the user and identity rows.
+  const query = db.prepare(
+    `WITH listed_users(id) AS (${listedUsers})
+     SELECT u.id, u.nickname, n.number AS student_number, u.role, u.target_exam, u.points_balance, u.points_lifetime,
+            u.gx_coins_balance, u.gx_coins_lifetime,
+            u.checkin_streak, u.last_checkin_date, u.created_at,
+            s.started_at AS suspension_started_at, s.suspended_until AS suspension_until,
+            s.reason AS suspension_reason,
+            (SELECT uc.login_id FROM user_credentials uc WHERE uc.user_id = u.id LIMIT 1) AS login_id,
+            (SELECT CASE WHEN COUNT(DISTINCT source) = 1 THEN MIN(source) ELSE 'unknown' END
+             FROM (
+               SELECT CASE
+                        WHEN wi.provider = 'mp_oauth' AND substr(wi.openid, 1, 8) = 'miniapp:' THEN 'miniapp'
+                        ELSE wi.provider
+                      END AS source
+               FROM wechat_identities wi
+               WHERE wi.user_id = u.id AND wi.created_at = u.created_at
+             )) AS registration_source,
+            (SELECT count(*) FROM wechat_identities wi WHERE wi.user_id = u.id) AS wechat_count,
+            (SELECT MAX(wi.last_login_at) FROM wechat_identities wi WHERE wi.user_id = u.id) AS last_wechat_login,
+            (SELECT MAX(s.created_at) FROM sessions s WHERE s.user_id = u.id) AS last_session_at,
+            (SELECT count(*) FROM attempts a WHERE a.user_id = u.id) AS attempt_count,
+            (SELECT COALESCE(SUM(a.is_correct), 0) FROM attempts a WHERE a.user_id = u.id) AS correct_count,
+            (SELECT MAX(a.created_at) FROM attempts a WHERE a.user_id = u.id) AS last_attempt_at,
+            (SELECT count(*) FROM point_ledger pl WHERE pl.user_id = u.id AND pl.event_type = 'read') AS read_count,
+            (SELECT MAX(pl.created_at) FROM point_ledger pl WHERE pl.user_id = u.id) AS last_ledger_at,
+            (SELECT count(*) FROM article_view_logs vl WHERE vl.user_id = u.id) AS view_count,
+            (SELECT MAX(vl.created_at) FROM article_view_logs vl WHERE vl.user_id = u.id) AS last_view_at,
+            (SELECT count(*) FROM bookmarks b WHERE b.user_id = u.id) AS bookmark_count,
+            (SELECT count(*) FROM drafts d WHERE d.user_id = u.id) AS draft_count
+     FROM listed_users l JOIN users u ON u.id = l.id
+     LEFT JOIN learner_student_numbers n ON n.user_id = u.id
+     LEFT JOIN user_suspensions s ON s.user_id = u.id AND s.suspended_until > unixepoch()
+     ORDER BY u.created_at DESC`
+  );
+  const { results } = await (studentNumber === null ? query : query.bind(studentNumber)).all<Record<string, unknown>>();
+
+  return results.map((u) => {
+    const timestamps = [
+      u.last_wechat_login,
+      u.last_session_at,
+      u.last_attempt_at,
+      u.last_ledger_at,
+      u.last_view_at,
+      u.created_at,
+    ].filter((v): v is string => typeof v === "string" && v.length > 0);
+    timestamps.sort();
+    const lastActiveAt = timestamps[timestamps.length - 1] || String(u.created_at || "");
+    const loginTimes = [u.last_wechat_login, u.last_session_at].filter(
+      (v): v is string => typeof v === "string" && v.length > 0
+    );
+    loginTimes.sort();
+    const lastLoginAt = loginTimes[loginTimes.length - 1] || String(u.created_at || "");
+    return {
+      ...u,
+      last_login_at: lastLoginAt,
+      last_active_at: lastActiveAt,
+    };
+  });
+}
+
+app.get("/v1/admin/users/by-student-number/:studentNumber", async (c) => {
+  if (!await requireAdmin(c)) return c.json({ error: "forbidden" }, 403);
+
+  const studentNumber = parseStudentNumber(c.req.param("studentNumber"));
+  if (studentNumber === null) return c.json({ error: "invalid_student_number" }, 400);
+
+  const [user] = await listAdminUsers(c.env.DB_USER, studentNumber);
+  return c.json({ ok: true, user: user ?? null });
+});
+
 app.get("/v1/admin/overview", async (c) => {
+  c.header("Cache-Control", "private, no-store");
   const admin = await requireAdmin(c);
   if (!admin) return c.json({ error: "forbidden" }, 403);
 
-  // Initial WeChat sign-in writes the same timestamp to the user and identity rows.
-  const [usersRes, recentActivitiesRes, rewardsRes, redemptionsRes, errataRes, gxSettlementsRes, gxLedgerRes, statsRow] = await Promise.all([
-    c.env.DB_USER.prepare(
-      `WITH listed_users AS (
-         SELECT id FROM (SELECT id FROM users ORDER BY created_at DESC LIMIT 500)
-         UNION
-         SELECT user_id FROM user_suspensions WHERE suspended_until > unixepoch()
-       )
-       SELECT u.id, u.nickname, u.role, u.target_exam, u.points_balance, u.points_lifetime,
-              u.gx_coins_balance, u.gx_coins_lifetime,
-              u.checkin_streak, u.last_checkin_date, u.created_at,
-              s.started_at AS suspension_started_at, s.suspended_until AS suspension_until,
-              s.reason AS suspension_reason,
-              (SELECT uc.login_id FROM user_credentials uc WHERE uc.user_id = u.id LIMIT 1) AS login_id,
-              (SELECT CASE WHEN COUNT(DISTINCT source) = 1 THEN MIN(source) ELSE 'unknown' END
-               FROM (
-                 SELECT CASE
-                          WHEN wi.provider = 'mp_oauth' AND substr(wi.openid, 1, 8) = 'miniapp:' THEN 'miniapp'
-                          ELSE wi.provider
-                        END AS source
-                 FROM wechat_identities wi
-                 WHERE wi.user_id = u.id AND wi.created_at = u.created_at
-               )) AS registration_source,
-              (SELECT count(*) FROM wechat_identities wi WHERE wi.user_id = u.id) AS wechat_count,
-              (SELECT MAX(wi.last_login_at) FROM wechat_identities wi WHERE wi.user_id = u.id) AS last_wechat_login,
-              (SELECT MAX(s.created_at) FROM sessions s WHERE s.user_id = u.id) AS last_session_at,
-              (SELECT count(*) FROM attempts a WHERE a.user_id = u.id) AS attempt_count,
-              (SELECT COALESCE(SUM(a.is_correct), 0) FROM attempts a WHERE a.user_id = u.id) AS correct_count,
-              (SELECT MAX(a.created_at) FROM attempts a WHERE a.user_id = u.id) AS last_attempt_at,
-              (SELECT count(*) FROM point_ledger pl WHERE pl.user_id = u.id AND pl.event_type = 'read') AS read_count,
-              (SELECT MAX(pl.created_at) FROM point_ledger pl WHERE pl.user_id = u.id) AS last_ledger_at,
-              (SELECT count(*) FROM article_view_logs vl WHERE vl.user_id = u.id) AS view_count,
-              (SELECT MAX(vl.created_at) FROM article_view_logs vl WHERE vl.user_id = u.id) AS last_view_at,
-              (SELECT count(*) FROM bookmarks b WHERE b.user_id = u.id) AS bookmark_count,
-              (SELECT count(*) FROM drafts d WHERE d.user_id = u.id) AS draft_count
-       FROM listed_users l JOIN users u ON u.id = l.id
-       LEFT JOIN user_suspensions s ON s.user_id = u.id AND s.suspended_until > unixepoch()
-       ORDER BY u.created_at DESC`
-    ).all(),
-    c.env.DB_USER.prepare(
+  const section = c.req.query("section");
+  if (section !== undefined && !["users", "activity", "gx", "rewards", "orders", "stats"].includes(section)) {
+    return c.json({ error: "invalid_section" }, 400);
+  }
+  const includes = (key: string) => section === undefined || section === key;
+  const includeStats = includes("stats") || includes("users") || c.req.query("stats") === "1";
+  const [users, recentActivitiesRes, rewardsRes, redemptionsRes, errataRes, gxSettlementsRes, gxLedgerRes, statsRow] = await Promise.all([
+    includes("users") ? listAdminUsers(c.env.DB_USER) : undefined,
+    includes("activity") ? c.env.DB_USER.prepare(
       `SELECT * FROM (
          SELECT * FROM (
          SELECT 'ledger' AS source, pl.id AS event_id, pl.user_id, u.nickname AS user_nickname,
@@ -1481,7 +1582,7 @@ app.get("/v1/admin/overview", async (c) => {
          UNION ALL
          SELECT * FROM (
          SELECT 'register' AS source, 'reg-' || u.id AS event_id, u.id AS user_id, u.nickname AS user_nickname,
-                'register' AS kind, '新学员注册加入学习站' AS detail, 0 AS points_delta, u.created_at
+                'register' AS kind, '新学伴注册加入学习站' AS detail, 0 AS points_delta, u.created_at
          FROM users u
          WHERE u.role = 'learner'
          UNION ALL
@@ -1508,37 +1609,39 @@ app.get("/v1/admin/overview", async (c) => {
        )
        ORDER BY created_at DESC
        LIMIT 200`
-    ).all(),
-    c.env.DB_USER.prepare("SELECT * FROM reward_items ORDER BY sort_order, gx_coins_cost, points_cost").all(),
-    c.env.DB_USER.prepare(
+    ).all() : undefined,
+    includes("rewards") ? c.env.DB_USER.prepare("SELECT * FROM reward_items ORDER BY sort_order, gx_coins_cost, points_cost").all() : undefined,
+    includes("orders") ? c.env.DB_USER.prepare(
       `SELECT r.*, u.nickname AS user_nickname
        FROM redemptions r LEFT JOIN users u ON u.id = r.user_id
        ORDER BY r.created_at DESC LIMIT 100`
-    ).all(),
-    c.env.DB_USER.prepare("SELECT * FROM errata_reports ORDER BY created_at DESC LIMIT 60").all(),
-    c.env.DB_USER.prepare("SELECT * FROM gx_daily_settlements ORDER BY biz_date DESC LIMIT 30").all(),
-    c.env.DB_USER.prepare(
+    ).all() : undefined,
+    includes("orders") ? c.env.DB_USER.prepare("SELECT * FROM errata_reports ORDER BY created_at DESC LIMIT 60").all() : undefined,
+    includes("gx") ? c.env.DB_USER.prepare("SELECT * FROM gx_daily_settlements ORDER BY biz_date DESC LIMIT 30").all() : undefined,
+    includes("gx") ? c.env.DB_USER.prepare(
       `SELECT gl.*, u.nickname AS user_nickname
        FROM gx_coin_ledger gl LEFT JOIN users u ON u.id = gl.user_id
        ORDER BY gl.created_at DESC LIMIT 100`
-    ).all(),
-    c.env.DB_USER.prepare(
-      `SELECT
-        (SELECT count(*) FROM users WHERE role = 'learner') AS learner_count,
+    ).all() : undefined,
+    includeStats ? c.env.DB_USER.prepare(
+      `WITH recent_activity AS (
+        SELECT user_id, created_at FROM sessions WHERE created_at >= datetime('now', '-7 days')
+        UNION ALL SELECT user_id, created_at FROM attempts WHERE created_at >= datetime('now', '-7 days')
+        UNION ALL SELECT user_id, created_at FROM point_ledger WHERE created_at >= datetime('now', '-7 days')
+        UNION ALL SELECT user_id, created_at FROM article_view_logs WHERE created_at >= datetime('now', '-7 days')
+      ), active_members AS (
+        SELECT user_id, MAX(created_at) AS last_active_at FROM recent_activity
+        WHERE user_id IS NOT NULL GROUP BY user_id
+      ), active_counts AS (
+        SELECT COUNT(*) AS active_7d,
+               COUNT(*) FILTER (WHERE last_active_at >= datetime('now', '-1 day')) AS active_today
+        FROM active_members
+      )
+      SELECT
+        ${LEARNER_COUNT_COLUMN},
         (SELECT count(*) FROM users WHERE role = 'learner' AND created_at >= datetime('now', '-1 day')) AS today_new_users,
         (SELECT count(*) FROM users WHERE role = 'learner' AND created_at >= datetime('now', '-7 days')) AS week_new_users,
-        (SELECT count(DISTINCT user_id) FROM (
-          SELECT user_id FROM sessions WHERE created_at >= datetime('now', '-1 day')
-          UNION SELECT user_id FROM attempts WHERE created_at >= datetime('now', '-1 day')
-          UNION SELECT user_id FROM point_ledger WHERE created_at >= datetime('now', '-1 day')
-          UNION SELECT user_id FROM article_view_logs WHERE user_id IS NOT NULL AND created_at >= datetime('now', '-1 day')
-        )) AS active_today,
-        (SELECT count(DISTINCT user_id) FROM (
-          SELECT user_id FROM sessions WHERE created_at >= datetime('now', '-7 days')
-          UNION SELECT user_id FROM attempts WHERE created_at >= datetime('now', '-7 days')
-          UNION SELECT user_id FROM point_ledger WHERE created_at >= datetime('now', '-7 days')
-          UNION SELECT user_id FROM article_view_logs WHERE user_id IS NOT NULL AND created_at >= datetime('now', '-7 days')
-        )) AS active_7d,
+        active_today, active_7d,
         (SELECT count(*) FROM attempts) AS total_attempts,
         (SELECT count(*) FROM attempts WHERE created_at >= datetime('now', '-1 day')) AS today_attempts,
         (SELECT count(*) FROM point_ledger WHERE event_type = 'read') AS total_reads,
@@ -1549,43 +1652,21 @@ app.get("/v1/admin/overview", async (c) => {
         (SELECT COALESCE(SUM(gx_coins_balance), 0) FROM users) AS total_gx_coins_balance,
         (SELECT count(*) FROM redemptions WHERE status = 'pending') AS pending_redemptions,
         (SELECT count(*) FROM errata_reports WHERE status = 'open') AS open_errata,
-        (SELECT count(*) FROM support_tickets WHERE status = 'open' OR unread_by_admin = 1) AS open_tickets`
-    ).first(),
+        (SELECT count(*) FROM support_tickets WHERE status = 'open' OR unread_by_admin = 1) AS open_tickets
+      FROM active_counts`
+    ).first() : undefined,
   ]);
-
-  const enrichedUsers = ((usersRes.results || []) as Record<string, unknown>[]).map((u) => {
-    const timestamps = [
-      u.last_wechat_login,
-      u.last_session_at,
-      u.last_attempt_at,
-      u.last_ledger_at,
-      u.last_view_at,
-      u.created_at,
-    ].filter((v): v is string => typeof v === "string" && v.length > 0);
-    timestamps.sort();
-    const lastActiveAt = timestamps[timestamps.length - 1] || String(u.created_at || "");
-    const loginTimes = [u.last_wechat_login, u.last_session_at].filter(
-      (v): v is string => typeof v === "string" && v.length > 0
-    );
-    loginTimes.sort();
-    const lastLoginAt = loginTimes[loginTimes.length - 1] || String(u.created_at || "");
-    return {
-      ...u,
-      last_login_at: lastLoginAt,
-      last_active_at: lastActiveAt,
-    };
-  });
 
   return c.json({
     ok: true,
     stats: statsRow,
-    users: enrichedUsers,
-    recent_activities: recentActivitiesRes.results || [],
-    rewards: rewardsRes.results || [],
-    redemptions: redemptionsRes.results || [],
-    errata: errataRes.results || [],
-    gx_settlements: gxSettlementsRes.results || [],
-    gx_ledger: gxLedgerRes.results || [],
+    users,
+    recent_activities: recentActivitiesRes?.results,
+    rewards: rewardsRes?.results,
+    redemptions: redemptionsRes?.results,
+    errata: errataRes?.results,
+    gx_settlements: gxSettlementsRes?.results,
+    gx_ledger: gxLedgerRes?.results,
   });
 });
 
@@ -1659,7 +1740,7 @@ app.get("/v1/admin/users/:userId/activity", async (c) => {
   if (!admin) return c.json({ error: "forbidden" }, 403);
   const userId = c.req.param("userId");
 
-  const [userRow, identRes, credRow, ledgerRes, viewsRes, attemptsRes, bookmarksRes, draftsRes, ticketsRes] =
+  const [userRow, identRes, credRow, ledgerRes, viewsRes, attemptsRes, bookmarksRes, draftsRes, ticketsRes, referral] =
     await Promise.all([
       c.env.DB_USER.prepare(
         `SELECT id, nickname, role, target_exam, daily_goal, points_balance, points_lifetime,
@@ -1711,6 +1792,7 @@ app.get("/v1/admin/users/:userId/activity", async (c) => {
       )
         .bind(userId)
         .all(),
+      readMemberReferral(c.env.DB_USER, userId),
     ]);
 
   if (!userRow) return c.json({ error: "not_found" }, 404);
@@ -1718,6 +1800,7 @@ app.get("/v1/admin/users/:userId/activity", async (c) => {
   return c.json({
     ok: true,
     user: userRow,
+    referral,
     identities: identRes.results || [],
     credential: credRow || null,
     ledger: ledgerRes.results || [],
@@ -1823,11 +1906,12 @@ app.post("/v1/admin/redemptions/:id/status", async (c) => {
   const note = (body.fulfillmentNote || "").trim().slice(0, 300);
 
   if (body.status === "fulfilled") {
-    await c.env.DB_USER.prepare(
+    const result = await c.env.DB_USER.prepare(
       "UPDATE redemptions SET status = 'fulfilled', fulfillment_note = ?, updated_at = ? WHERE id = ? AND status = 'pending'"
     )
       .bind(note, nowIso, id)
       .run();
+    if (!result.meta.changes) return c.json({ error: "订单状态已变更" }, 409);
     return c.json({ ok: true, status: "fulfilled" });
   }
 
@@ -1843,7 +1927,7 @@ app.post("/v1/admin/redemptions/:id/status", async (c) => {
   const refundGx = order.gx_coins_spent || 0;
 
   await c.env.DB_USER.prepare(
-    "UPDATE users SET points_balance = points_balance + ?, gx_coins_balance = gx_coins_balance + ?, updated_at = ? WHERE id = ?"
+    "UPDATE users SET points_balance = points_balance + ?, gx_coins_balance = round(gx_coins_balance + ?, 1), updated_at = ? WHERE id = ?"
   )
     .bind(refundPoints, refundGx, nowIso, order.user_id)
     .run();
@@ -1868,7 +1952,7 @@ app.post("/v1/admin/redemptions/:id/status", async (c) => {
         `refund:${order.id}`,
         refundPoints,
         uRow?.points_balance ?? refundPoints,
-        `兑换取消退回积分：${order.reward_title}`,
+        `兑换取消退回学分：${order.reward_title}`,
         beijingDate(),
         nowIso
       )
@@ -1920,7 +2004,7 @@ app.post("/v1/admin/users/:userId/points", async (c) => {
     .run();
 
   if ((upd.meta?.changes ?? 0) === 0) {
-    return c.json({ error: "学员不存在或扣减后积分不能为负" }, 400);
+    return c.json({ error: "学伴不存在或扣减后学分不能为负" }, 400);
   }
 
   const uRow = await c.env.DB_USER.prepare("SELECT points_balance FROM users WHERE id = ?")
@@ -2461,29 +2545,40 @@ app.get("/v1/admin/messages", async (c) => {
   if (!admin) return c.json({ error: "forbidden" }, 403);
 
   const requestedScope = c.req.query("scope");
-  const scope = requestedScope === "broadcast" || requestedScope === "direct" ? requestedScope : "all";
-  const res = await c.env.DB_USER.prepare(
-    `WITH listed_messages AS (
-       SELECT * FROM site_messages
-       WHERE ?1 = 'all'
-          OR (?1 = 'broadcast' AND recipient_user_id IS NULL)
-          OR (?1 = 'direct' AND recipient_user_id IS NOT NULL)
+  const scopeFilter = requestedScope === "broadcast" ? "WHERE recipient_user_id IS NULL"
+    : requestedScope === "direct" ? "WHERE recipient_user_id IS NOT NULL" : "";
+  const pageParam = Number(c.req.query("page") ?? 1);
+  const pageSizeParam = Number(c.req.query("pageSize") ?? 100);
+  const requestedPage = Number.isSafeInteger(pageParam) ? Math.max(1, pageParam) : 1;
+  const pageSize = Number.isSafeInteger(pageSizeParam) ? Math.min(100, Math.max(1, pageSizeParam)) : 100;
+
+  const { results } = await c.env.DB_USER.prepare(
+    `WITH message_count AS (
+       SELECT count(*) AS total FROM site_messages ${scopeFilter}
+     ), pagination AS (
+       SELECT total, min(?1, max(1, CAST((total + ?2 - 1) / ?2 AS INTEGER))) AS page
+       FROM message_count
+     ), listed_messages AS (
+       SELECT * FROM site_messages ${scopeFilter}
        ORDER BY is_pinned DESC, created_at DESC, id DESC
-       LIMIT 100
+       LIMIT ?2 OFFSET (SELECT (page - 1) * ?2 FROM pagination)
      )
-     SELECT m.*, u.nickname AS recipient_nickname,
+     SELECT p.total, p.page, m.*, u.nickname AS recipient_nickname,
             count(r.user_id) AS read_count,
             count(CASE WHEN unixepoch(r.read_at) >= unixepoch('now', '-24 hours') THEN 1 END) AS read_count_24h,
             datetime(max(unixepoch(r.read_at)), 'unixepoch') AS last_read_at
-     FROM listed_messages m
+     FROM pagination p
+     LEFT JOIN listed_messages m ON true
      LEFT JOIN users u ON u.id = m.recipient_user_id
      LEFT JOIN site_message_reads r ON r.message_id = m.id
        AND (m.recipient_user_id IS NULL OR r.user_id = m.recipient_user_id)
      GROUP BY m.id
      ORDER BY m.is_pinned DESC, m.created_at DESC, m.id DESC`
-  ).bind(scope).all();
+  ).bind(requestedPage, pageSize).all<{ total: number; page: number; id: string | null }>();
 
-  return c.json({ ok: true, messages: res.results || [] });
+  const { total = 0, page = 1 } = results[0] ?? {};
+  const messages = results.flatMap(({ total, page, ...message }) => message.id === null ? [] : [message]);
+  return c.json({ ok: true, messages, total, page, pageSize });
 });
 
 app.post("/v1/admin/messages", async (c) => {
@@ -2842,7 +2937,7 @@ app.post("/v1/me/credentials", async (c) => {
       .bind(user.id)
       .first();
     if (!wxLinked) {
-      return c.json({ error: "仅完成微信验证的学员可设置自定义账号密码" }, 403);
+      return c.json({ error: "仅完成微信验证的学伴可设置自定义账号密码" }, 403);
     }
   }
   const parsed = PasswordAuthSchema.safeParse(await c.req.json().catch(() => null));
@@ -2860,7 +2955,7 @@ app.post("/v1/me/credentials", async (c) => {
     .bind(loginId, user.id)
     .first();
   if (taken) {
-    return c.json({ error: "该用户名/邮箱已被其他学员占用，请换一个" }, 409);
+    return c.json({ error: "该用户名/邮箱已被其他学伴占用，请换一个" }, 409);
   }
 
   const passwordHash = await hashPassword(password);

@@ -1,0 +1,180 @@
+<div class="read-aloud" data-read-aloud role="group" aria-label="正文朗读" hidden>
+  <button type="button" class="btn btn-ghost btn-sm play" data-read-aloud-toggle>朗读正文</button>
+  <button type="button" class="btn btn-ghost btn-sm" data-read-aloud-stop hidden>停止</button>
+  <span class="status" data-read-aloud-status role="status"></span>
+</div>
+
+<script>
+  const MAX_CHUNK_LENGTH = 72;
+  const CHUNK_PATTERN = new RegExp(`.{1,${MAX_CHUNK_LENGTH}}`, "gu");
+  const SIMPLIFIED_CHINESE = /^zh(?:[-_](?:cn|hans)(?:[-_].*)?)?$/i;
+  const SPEECH_UNAVAILABLE = "中文语音未能播放。请检查设备的语音设置后重试。";
+
+  function collectChunks(source: HTMLElement): string[] {
+    return Array.from(source.children).flatMap((block) => {
+      if (!(block instanceof HTMLElement) || block.hidden || block.matches(".article-media-links")) {
+        return [];
+      }
+      const text = block.innerText.replace(/[\u200B-\u200D]/g, "").replace(/\s+/g, " ").trim();
+      const chunks: string[] = [];
+      let chunk = "";
+      for (const phrase of text.split(/(?<=[。！？；，、：])/u)) {
+        const segments = phrase.trim().match(CHUNK_PATTERN) ?? [];
+        for (const segment of segments) {
+          if (chunk && chunk.length + segment.length > MAX_CHUNK_LENGTH) {
+            chunks.push(chunk);
+            chunk = "";
+          }
+          chunk += segment;
+        }
+      }
+      if (chunk) chunks.push(chunk);
+      return chunks;
+    });
+  }
+
+  function mountReadAloud(player: HTMLElement) {
+    const source = player.closest("article")?.querySelector<HTMLElement>("[data-learning-content]");
+    const toggle = player.querySelector<HTMLButtonElement>("[data-read-aloud-toggle]");
+    const stop = player.querySelector<HTMLButtonElement>("[data-read-aloud-stop]");
+    const status = player.querySelector<HTMLElement>("[data-read-aloud-status]");
+    if (!source || !toggle || !stop || !status) return;
+
+    const synth = window.speechSynthesis;
+    player.hidden = false;
+    if (!synth || !window.SpeechSynthesisUtterance) {
+      toggle.hidden = true;
+      status.textContent = "当前浏览器不支持正文朗读。";
+      return;
+    }
+    // Some browsers load their voice list asynchronously after the first request.
+    synth.getVoices();
+
+    let chunks: string[] = [];
+    let position = 0;
+    let voices: (SpeechSynthesisVoice | undefined)[] = [];
+    let voiceIndex = 0;
+    let current: SpeechSynthesisUtterance | null = null;
+    let state: "idle" | "playing" | "paused" = "idle";
+
+    function update(next: typeof state, message = "") {
+      state = next;
+      toggle!.textContent = { idle: "朗读正文", playing: "暂停朗读", paused: "继续朗读" }[state];
+      stop!.hidden = state === "idle";
+      status!.textContent = message;
+    }
+
+    function reset(message: string) {
+      current = null;
+      chunks = [];
+      update("idle", message);
+      synth.cancel();
+      if (synth.paused) synth.resume();
+    }
+
+    function speakNext() {
+      if (state !== "playing") return;
+      const text = chunks[position];
+      if (!text) {
+        update("idle", "朗读结束。");
+        return;
+      }
+
+      const utterance = new SpeechSynthesisUtterance(text);
+      const voice = voices[voiceIndex];
+      const queuedAt = performance.now();
+      current = utterance;
+      utterance.lang = voice?.lang || "zh-CN";
+      if (voice) utterance.voice = voice;
+      utterance.rate = 0.95;
+      function advance(retry: boolean) {
+        window.setTimeout(() => {
+          if (current !== utterance) return;
+          current = null;
+          if (retry) {
+            voiceIndex++;
+            if (voiceIndex === voices.length) {
+              reset(SPEECH_UNAVAILABLE);
+              return;
+            }
+          } else {
+            position++;
+          }
+          speakNext();
+        }, 0);
+      }
+
+      utterance.onend = () => {
+        // A listed voice can silently end before speaking when its voice pack is unavailable.
+        advance(position === 0 && performance.now() - queuedAt < 180);
+      };
+      utterance.onerror = ({ error }) => {
+        if (current !== utterance) return;
+        if (position === 0 && ["language-unavailable", "voice-unavailable", "synthesis-unavailable"].includes(error)) {
+          advance(true);
+        } else {
+          reset("朗读中断，请重试。");
+        }
+      };
+      synth.speak(utterance);
+    }
+
+    toggle.addEventListener("click", () => {
+      if (state === "playing") {
+        update("paused", "朗读已暂停。");
+        synth.pause();
+        return;
+      }
+      if (state === "paused") {
+        update("playing");
+        synth.resume();
+        if (!current) speakNext();
+        return;
+      }
+
+      chunks = collectChunks(source);
+      if (!chunks.length) {
+        update("idle", "没有可朗读的正文。");
+        return;
+      }
+      const chineseVoices = synth.getVoices().filter(({ lang }) => /^zh(?:[-_]|$)/i.test(lang));
+      const mandarin = chineseVoices.filter(({ lang }) => SIMPLIFIED_CHINESE.test(lang));
+      const localMandarin = mandarin.filter(({ localService }) => localService);
+      const standardVoice = localMandarin.find(({ default: isDefault, name }) =>
+        isDefault || /ting[- ]?ting/i.test(name));
+      voices = Array.from(new Set([standardVoice, ...localMandarin, ...mandarin, undefined, ...chineseVoices]));
+      voiceIndex = 0;
+      position = 0;
+      update("playing");
+      speakNext();
+    });
+    stop.addEventListener("click", () => {
+      reset("朗读已停止。");
+      toggle.focus();
+    });
+    window.addEventListener("pagehide", () => {
+      if (state !== "idle") reset("");
+    });
+  }
+
+  document.querySelectorAll<HTMLElement>("[data-read-aloud]").forEach(mountReadAloud);
+</script>
+
+<style>
+  .read-aloud {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    margin-bottom: 14px;
+  }
+
+  [hidden] { display: none; }
+
+  .play { color: var(--brand); }
+  .status { color: var(--ink-secondary); font-size: 13px; }
+
+  @media (pointer: coarse) {
+    .btn { min-height: 44px; }
+  }
+</style>

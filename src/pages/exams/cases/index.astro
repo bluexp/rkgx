@@ -34,8 +34,8 @@ const rows = casesRes.results || [];
 
     {isGuest && (
       <div class="guest-preview-bar">
-        <span>未登录仅可免费试看前 {EXAM_FREE_LIMIT} 道案例题，其余案例已置灰，微信免费登录后即可全部解锁。</span>
-        <a href="/login/?next=/exams/cases/" class="btn btn-primary btn-sm">免费登录解锁 →</a>
+        <span>访客可试做前 {EXAM_FREE_LIMIT} 道案例题。微信登录后可查看全部案例。</span>
+        <a href="/login/?next=/exams/cases/" class="btn btn-primary btn-sm">微信登录 →</a>
       </div>
     )}
 

@@ -1,0 +1,33 @@
+---
+interface Props {
+  series: "study" | "notes";
+  slug: string;
+  chapterPath: string;
+  title: string;
+}
+const { series, slug, chapterPath, title } = Astro.props;
+const codeUrl = `/miniapp-code/${series}/${encodeURIComponent(slug)}/`;
+---
+<header class="reading-header">
+  <div class="heading">
+    <div class="article-breadcrumb">
+      <a href={`/${series}/`}>{series === "study" ? "学习笔记" : "教材改写版"}</a>
+      <span>/</span>
+      <span>{chapterPath}</span>
+    </div>
+    <h1 class="article-h1">{title}</h1>
+  </div>
+  <a class="article-code" href={codeUrl} target="_blank" rel="noopener" aria-label={`查看《${title}》的微信小程序码大图`}>
+    <img src={codeUrl} width="96" height="96" alt="本篇文章的小程序码" decoding="async" />
+    <span>微信扫码阅读</span>
+  </a>
+</header>
+
+<style>
+  .reading-header { display: flex; align-items: flex-start; justify-content: space-between; gap: clamp(12px, 3vw, 32px); margin-bottom: 14px; }
+  .heading { min-width: 0; overflow-wrap: anywhere; }
+  .article-h1 { margin-bottom: 0; }
+  .article-code { flex: none; display: grid; justify-items: center; gap: 4px; color: var(--ink-secondary); font-size: 12px; }
+  .article-code img { display: block; width: clamp(72px, 10vw, 96px); height: auto; aspect-ratio: 1; background: white; }
+  .article-code:hover, .article-code:focus-visible { color: var(--brand); }
+</style>

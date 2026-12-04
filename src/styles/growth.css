@@ -1,0 +1,100 @@
+.growth-page {
+  max-width: 960px;
+  padding-top: clamp(28px, 5vw, 52px);
+  padding-bottom: 56px;
+}
+
+.growth-back,
+.growth-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  color: var(--brand);
+  font-weight: 650;
+  font-size: 14px;
+}
+
+.growth-back .ui-ic { transform: rotate(180deg); }
+.growth-back:hover,
+.growth-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+.growth-header { margin-top: 18px; }
+.growth-header h1 {
+  margin: 0;
+  color: var(--ink-primary);
+  font-size: clamp(34px, 5vw, 48px);
+  line-height: 1.18;
+  font-weight: 800;
+}
+
+.growth-header h1::after {
+  display: block;
+  width: 30px;
+  height: 2px;
+  margin: 16px 0 12px;
+  background: var(--brand);
+  content: "";
+}
+
+.growth-header p,
+.growth-note {
+  margin: 0;
+  color: var(--ink-secondary);
+  line-height: 1.65;
+}
+
+.growth-section { margin-top: clamp(32px, 6vw, 52px); }
+.growth-section h2 {
+  margin: 0 0 10px;
+  font-size: 22px;
+  line-height: 1.35;
+}
+
+.growth-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
+  margin: 0;
+  padding: 20px 0;
+  border-block: 1px solid var(--border-hairline);
+}
+
+.growth-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.growth-metric dt { color: var(--ink-secondary); font-size: 13px; }
+.growth-metric dd {
+  order: -1;
+  margin: 0;
+  font-size: clamp(28px, 4vw, 38px);
+  font-weight: 800;
+  line-height: 1.08;
+  font-variant-numeric: tabular-nums;
+}
+
+.growth-highlight dd { color: var(--brand); }
+.growth-note { margin-top: 9px; font-size: 13px; }
+.growth-rows { list-style: none; margin: 0; padding: 0; }
+.growth-row {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 12px 18px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.growth-row:last-child { border-bottom: 1px solid var(--border-hairline); }
+.growth-date {
+  color: var(--ink-secondary);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 550px) {
+  .growth-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .growth-row { grid-template-columns: 1fr; gap: 5px; }
+}

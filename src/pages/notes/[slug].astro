@@ -3,6 +3,8 @@ import BaseLayout from "@/layouts/BaseLayout.astro";
 import { checkContentScrapeGuard, contentLimitResponse, userWatermark, watermarkHtml, watermarkText } from "@/lib/security";
 import LearningConceptAssets from "@/components/LearningConceptAssets.astro";
 import ArticleMedia from "@/components/ArticleMedia.astro";
+import ArticleReadingHeader from "@/components/ArticleReadingHeader.astro";
+import ArticleReadAloud from "@/components/ArticleReadAloud.astro";
 import { insertArticleMedia } from "@/lib/article-media";
 import { findRoutedArticle, isRetiredArticleNumber, MINI_ARTICLE_PREVIEW_COUNT, WEB_ARTICLE_PREVIEW_COUNT } from "@/lib/article-routes";
 import { annotateLearningArticle } from "@/lib/learning-concepts";
@@ -99,13 +101,7 @@ const content = isGuestLocked ? null : insertArticleMedia(
     </aside>
 
     <article class="article-paper">
-      <div class="article-breadcrumb">
-        <a href="/notes/">教材改写版</a>
-        <span>/</span>
-        <span>{article.chapter_path}</span>
-      </div>
-
-      <h1 class="article-h1">{article.subject}</h1>
+      <ArticleReadingHeader series="notes" slug={article.route_slug} chapterPath={article.chapter_path} title={article.subject} />
 
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:18px;">
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
@@ -142,13 +138,14 @@ const content = isGuestLocked ? null : insertArticleMedia(
         <GuestUnlockGate
           nextUrl={`/notes/${article.route_slug}/`}
           title={`第 ${article.number} 篇需登录后查看`}
-          desc="未登录访客可免费试看前 5 篇教材改写版，微信免费登录后即可解锁全部 402 篇教材改写版。"
+          desc="访客可试读前 5 篇教材改写版。微信登录后可查看全部 402 篇。"
           backHref="/notes/"
           backLabel="← 返回教材改写版"
         />
       ) : (
         <>
           <LearningConceptAssets />
+          <ArticleReadAloud />
           <div class="prose" data-learning-content set:html={content.html} />
           <ArticleMedia panels={content.panels} />
 

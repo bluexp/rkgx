@@ -1,18 +1,26 @@
 import { Hono } from "hono";
-import { getSessionUser } from "@/lib/auth";
+import { mpPartnersApp } from "./mp-partners";
+import { extractSessionToken, getSessionUser, sha256Hex } from "@/lib/auth";
+import { canConfirmDeletion, deleteMemberAccount } from "@/lib/member-deletion";
+import { bindMemberReferrer, ensureMemberReferral, findReferrer, readReferralStudentNumber, referralCodePattern, type MemberReferral } from "@/lib/member-referrals";
 import { findRoutedArticle, getMiniArticlePreviewIds, isRetiredArticleNumber, MINI_ARTICLE_PREVIEW_COUNT } from "@/lib/article-routes";
 import { articleBookmarkStateQuery, type ArticleBookmarkState } from "@/lib/bookmarks";
 import { formatVersionLabel, getCachedChapters, getCachedSiteMeta } from "@/lib/cache";
 import { beijingDate } from "@/lib/points";
+import { avatarByUrl, avatarGroups } from "@/lib/avatars";
+import { readProfileRewards } from "@/lib/profile-rewards";
 import { essayExpert } from "@/lib/essay-expert";
 import { essayPeriod, listEssayMaterials, readEssayMaterial } from "@/lib/essay-materials";
 import { readExpertVersionHistory } from "@/lib/expert-versions";
+import { readExamReadiness } from "@/lib/exam-readiness";
+import { getQuestionProgress } from "@/lib/question-progress";
+import { formatStudentNumber, parseStudentNumber } from "@/lib/student-number";
 import {
   getOriginalPracticeChapters, getOriginalPracticeSectionNames, originalPracticeCategories,
   originalPracticeSectionCode,
 } from "@/lib/original-practice";
 import {
-  checkContentScrapeGuard, contentLimitResponse, getFreeGuestQuestionIds,
+  checkContentScrapeGuard, checkRateLimit, contentLimitResponse, getFreeGuestQuestionIds,
   isFreeGuestQuestion, questionListStem, userWatermark, watermarkHtml, watermarkText,
 } from "@/lib/security";
 
@@ -29,6 +37,7 @@ export interface MpBindings {
 const EXAM_GUEST_LIMIT = 3;
 
 export const mpApp = new Hono<{ Bindings: MpBindings }>();
+mpApp.route("/me/partners", mpPartnersApp);
 
 function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback;
@@ -338,7 +347,7 @@ mpApp.get("/articles/:series/:slug", async (c) => {
         locked: true,
         error: "login_required",
         title: row.title,
-        message: `未登录访客仅可免费试读前 ${MINI_ARTICLE_PREVIEW_COUNT} 篇，微信一键登录后即可解锁全部内容。`,
+        message: `访客可试读前 ${MINI_ARTICLE_PREVIEW_COUNT} 篇。微信登录后可查看全部篇目。`,
       },
       403
     );
@@ -559,26 +568,12 @@ mpApp.get("/questions", async (c) => {
   ]);
 
   const rows = rowsRes.results || [];
-  const statusMap = new Map<string, "correct" | "wrong">();
-
-  if (user && rows.length > 0) {
-    const attRes = await dbUser
-      .prepare(
-        `SELECT question_id, is_correct
-         FROM attempts
-         WHERE user_id = ?
-         ORDER BY created_at ASC`
-      )
-      .bind(user.id)
-      .all<{ question_id: string; is_correct: number }>();
-    for (const a of attRes.results || []) {
-      statusMap.set(a.question_id, a.is_correct === 1 ? "correct" : "wrong");
-    }
-  }
+  const progress = await getQuestionProgress(dbUser, user?.id, rows);
 
   const isGuest = !user;
   const items = rows.map((q, idx) => {
     const locked = freeIds !== null && !freeIds.has(q.id);
+    const record = progress.get(q.id);
     const sectionCode = originalPracticeSectionCode(q.section_code);
     const stemPreview = questionListStem(q.stem, locked);
     return {
@@ -593,7 +588,8 @@ mpApp.get("/questions", async (c) => {
       sourceLabel: q.source_label || `第 ${q.source_number ?? idx + 1} 题`,
       questionType: q.question_type || "单选题",
       stemPreview,
-      status: statusMap.get(q.id) || "unanswered",
+      status: record ? (record.isCorrect ? "correct" : "wrong") : "unanswered",
+      attemptCount: record?.count ?? 0,
       locked,
       ...(practice ? {
         practiceSection: sectionCode,
@@ -649,7 +645,7 @@ mpApp.get("/questions/:id", async (c) => {
         ok: false,
         locked: true,
         error: "login_required",
-        message: `未登录访客每组可免费试做前 ${EXAM_GUEST_LIMIT} 题，微信一键登录后解锁全部题库与解析。`,
+        message: `访客每组可试做前 ${EXAM_GUEST_LIMIT} 题。微信登录后可查看全部题目与解析。`,
       },
       403
     );
@@ -680,7 +676,7 @@ mpApp.get("/questions/:id", async (c) => {
   }
 
   const pos = siblingIds.indexOf(row.id);
-  const [bmRow, lastAttempt, reviewRow] = await Promise.all([
+  const [bmRow, lastAttempt, reviewRow, progress] = await Promise.all([
     user
       ? dbUser
           .prepare("SELECT 1 FROM bookmarks WHERE user_id = ? AND entity_type = 'question' AND entity_id = ? LIMIT 1")
@@ -701,6 +697,7 @@ mpApp.get("/questions/:id", async (c) => {
           .bind(user.id, row.id)
           .first<{ stage: number; reason: string; due_at: string; wrong_count: number }>()
       : Promise.resolve(null),
+    getQuestionProgress(dbUser, user?.id, [row]),
   ]);
 
   return c.json({
@@ -729,6 +726,7 @@ mpApp.get("/questions/:id", async (c) => {
     prevId: pos > 0 ? siblingIds[pos - 1] : null,
     nextId: pos >= 0 && pos < siblingIds.length - 1 ? siblingIds[pos + 1] : null,
     bookmarked: Boolean(bmRow),
+    attemptCount: user ? (progress.get(row.id)?.count ?? 0) : null,
     lastAttempt: lastAttempt || null,
     reviewState: reviewRow || null,
   });
@@ -807,7 +805,7 @@ mpApp.get("/cases/:id", async (c) => {
           ok: false,
           locked: true,
           error: "login_required",
-          message: `未登录访客可免费试看前 ${EXAM_GUEST_LIMIT} 道案例分析，登录后解锁全部 33 道案例。`,
+          message: `访客可试做前 ${EXAM_GUEST_LIMIT} 道案例分析。登录后可查看全部 33 道案例。`,
         },
         403
       );
@@ -1076,7 +1074,7 @@ mpApp.get("/leaderboard", async (c) => {
   const [topRes, dailyTopRes, recentGxRes, totalRow, myRankRow] = await Promise.all([
     dbUser
       .prepare(
-        `SELECT u.id, u.nickname, u.target_exam, u.points_lifetime, u.points_balance,
+        `SELECT u.id, u.nickname, u.avatar_url, u.target_exam, u.points_lifetime, u.points_balance,
                 u.gx_coins_balance, u.gx_coins_lifetime, u.checkin_streak,
                 (SELECT count(*) FROM attempts a WHERE a.user_id = u.id) AS attempt_count,
                 (SELECT count(*) FROM point_ledger pl WHERE pl.user_id = u.id AND pl.event_type = 'read') AS read_count
@@ -1088,6 +1086,7 @@ mpApp.get("/leaderboard", async (c) => {
       .all<{
         id: string;
         nickname: string;
+        avatar_url: string;
         target_exam: string;
         points_lifetime: number;
         points_balance: number;
@@ -1100,7 +1099,7 @@ mpApp.get("/leaderboard", async (c) => {
     isLoggedIn
       ? dbUser
           .prepare(
-            `SELECT pl.user_id, u.nickname, SUM(pl.delta) AS daily_points
+            `SELECT pl.user_id, u.nickname, u.avatar_url, SUM(pl.delta) AS daily_points
              FROM point_ledger pl
              JOIN users u ON u.id = pl.user_id
              WHERE u.role = 'learner' AND pl.biz_date = ? AND pl.delta > 0
@@ -1110,12 +1109,12 @@ mpApp.get("/leaderboard", async (c) => {
              LIMIT 5`
           )
           .bind(today)
-          .all<{ user_id: string; nickname: string; daily_points: number }>()
+          .all<{ user_id: string; nickname: string; avatar_url: string; daily_points: number }>()
       : Promise.resolve({ results: [] }),
     isLoggedIn
       ? dbUser
           .prepare(
-            `SELECT gl.id, u.nickname, gl.biz_date, gl.rank_no, gl.daily_points, gl.delta
+            `SELECT gl.id, u.nickname, u.avatar_url AS avatarUrl, gl.biz_date, gl.rank_no, gl.daily_points, gl.delta
              FROM gx_coin_ledger gl
              JOIN users u ON u.id = gl.user_id
              WHERE gl.event_type = 'daily_top5'
@@ -1125,6 +1124,7 @@ mpApp.get("/leaderboard", async (c) => {
           .all<{
             id: string;
             nickname: string;
+            avatarUrl: string;
             biz_date: string;
             rank_no: number | null;
             daily_points: number | null;
@@ -1157,30 +1157,22 @@ mpApp.get("/leaderboard", async (c) => {
       : Promise.resolve(null),
   ]);
 
-  const leaders = (topRes.results || []).map((row, idx) =>
-    isLoggedIn
-      ? {
-          rank: idx + 1,
-          id: row.id,
-          nickname: row.nickname,
-          targetExam: row.target_exam,
-          pointsLifetime: row.points_lifetime,
-          pointsBalance: row.points_balance,
-          gxCoinsBalance: row.gx_coins_balance,
-          checkinStreak: row.checkin_streak,
-          attemptCount: row.attempt_count,
-          readCount: row.read_count,
-          isMe: user?.id === row.id,
-        }
-      : {
-          rank: idx + 1,
-          id: row.id,
-          nickname: row.nickname,
-          pointsLifetime: row.points_lifetime,
-          checkinStreak: row.checkin_streak,
-          isMe: false,
-        }
-  );
+  const leaders = (topRes.results || []).map((row, idx) => ({
+    rank: idx + 1,
+    id: row.id,
+    nickname: row.nickname,
+    avatarUrl: avatarByUrl(row.avatar_url)?.url,
+    pointsLifetime: row.points_lifetime,
+    checkinStreak: row.checkin_streak,
+    isMe: user?.id === row.id,
+    ...(isLoggedIn && {
+      targetExam: row.target_exam,
+      pointsBalance: row.points_balance,
+      gxCoinsBalance: row.gx_coins_balance,
+      attemptCount: row.attempt_count,
+      readCount: row.read_count,
+    }),
+  }));
 
   return c.json({
     ok: true,
@@ -1192,6 +1184,7 @@ mpApp.get("/leaderboard", async (c) => {
       ? {
           id: user.id,
           nickname: user.nickname,
+          avatarUrl: avatarByUrl(user.avatarUrl)?.url,
           pointsLifetime: user.pointsLifetime,
           gxCoinsBalance: user.gxCoinsBalance,
           checkinStreak: user.checkinStreak,
@@ -1203,26 +1196,113 @@ mpApp.get("/leaderboard", async (c) => {
           rank: i + 1,
           userId: r.user_id,
           nickname: r.nickname,
+          avatarUrl: avatarByUrl(r.avatar_url)?.url,
           dailyPoints: r.daily_points,
           qualified: r.daily_points > 500,
           gapToQualify: Math.max(0, 501 - r.daily_points),
           isMe: user?.id === r.user_id,
         }))
       : [],
-    recentGxAwards: isLoggedIn ? recentGxRes.results || [] : [],
+    recentGxAwards: (recentGxRes.results || []).map(row => ({ ...row, avatarUrl: avatarByUrl(row.avatarUrl)?.url })),
   });
 });
 
 // ============================================================
 // 6. Personal Center Summary
 // ============================================================
+function referralSummary(account: string, member: MemberReferral, student: { number: number; discoverable: number } | null) {
+  return { account, code: member.code, studentNumber: student ? formatStudentNumber(student.number) : null,
+    canInvite: Boolean(student?.discoverable), bound: Boolean(member.referred_at), referrerName: member.referrer_name,
+    referralCount: member.referral_count, earnedGx: member.referral_gx };
+}
+
+mpApp.on(["GET", "POST"], "/me/referrals", async (c) => {
+  const db = c.env.DB_USER;
+  c.header("Cache-Control", "private, no-store");
+  const user = await getUserFromRequest(db, c.req);
+  if (!user) return c.json({ error: "auth_required", message: "请先登录。" }, 401);
+
+  const confirm = c.req.method === "POST";
+  const body = confirm
+    ? await c.req.json<{ account?: unknown; studentNumber?: unknown; code?: unknown; referrerId?: unknown }>().catch(() => null)
+    : null;
+  const rawNumber = confirm ? body?.studentNumber : c.req.query("studentNumber");
+  const rawCode = confirm ? body?.code : c.req.query("code");
+  if (confirm && (body?.account !== user.id || typeof body.referrerId !== "string")) {
+    return c.json({ error: "invalid_confirmation", message: "请重新核对当前账号和推荐人。" }, 400);
+  }
+  const [currentMember, student] = await Promise.all([
+    ensureMemberReferral(db, user.id),
+    readReferralStudentNumber(db, user.id),
+  ]);
+  let member = currentMember;
+  const byNumber = rawNumber !== undefined;
+  if (!confirm && !byNumber && rawCode === undefined) return c.json({ ok: true, member: referralSummary(user.id, member, student) });
+
+  let identifier: number | string;
+  if (byNumber) {
+    const number = typeof rawNumber === "string" ? parseStudentNumber(rawNumber.trim()) : null;
+    if (number === null) return c.json({ error: "invalid_student_number", message: "请填写好友的完整学号，例如 000001。" }, 400);
+    if (!await checkRateLimit(db, `referral-lookup:${user.id}`, 60, 3600)) {
+      return c.json({ error: "referral_rate_limited", message: "查询频率过高，请稍后再试。" }, 429);
+    }
+    identifier = number;
+  } else {
+    const code = typeof rawCode === "string" ? rawCode.trim().toUpperCase() : "";
+    if (!referralCodePattern.test(code)) return c.json({ error: "invalid_code", message: "请核对好友的 5 位字母数字推荐码。" }, 400);
+    identifier = code;
+  }
+  const candidate = await findReferrer(db, identifier);
+  if (!candidate) return c.json(byNumber
+    ? { error: "invalid_student_number", message: "未找到可作为推荐人的账号，请核对好友的完整学号。" }
+    : { error: "invalid_code", message: "推荐码无效或已停用，请向好友核对。" }, 400);
+  if (candidate.id === user.id) return c.json({ error: "self_referral", message: byNumber
+    ? "这是你自己的学号，请填写好友的学号。" : "这是你自己的推荐码，请填写好友的推荐码。" }, 400);
+  if (confirm && body?.referrerId !== candidate.id) {
+    return c.json({ error: "referrer_changed", message: "推荐人已变更，请重新查询并确认。" }, 409);
+  }
+  if (confirm && !member.referred_at) {
+    await bindMemberReferrer(db, user.id, identifier, candidate.id);
+    member = await ensureMemberReferral(db, user.id);
+  }
+  const summary = referralSummary(user.id, member, student);
+  if (member.referred_at) {
+    if (member.referrer_id === candidate.id) return c.json({ ok: true, member: summary });
+    return c.json({ error: "already_bound", message: "你已确认过推荐人，每位学伴只能绑定一次。", member: summary }, 409);
+  }
+  if (confirm) return c.json({ error: "binding_conflict", message: "推荐关系已变更或会形成循环，请重新核对。", member: summary }, 409);
+  return c.json({ ok: true, member: summary, candidate: { id: candidate.id, nickname: candidate.nickname } });
+});
+
+mpApp.on(["GET", "POST"], "/me/deletion", async (c) => {
+  const db = c.env.DB_USER;
+  const authorization = c.req.header("authorization");
+  const token = extractSessionToken(null, authorization);
+  const user = token && await getSessionUser(db, null, authorization);
+  if (!user || !token) return c.json({ error: "auth_required", message: "请先登录要注销的账号。" }, 401);
+  if (user.role !== "learner") return c.json({ error: "forbidden", message: "仅学伴账号可以自助注销。" }, 403);
+
+  const hash = await sha256Hex(token);
+  if (c.req.method === "GET") {
+    return c.json({ ok: true, account: user.id, nickname: user.nickname, fresh: await canConfirmDeletion(db, user.id, hash) });
+  }
+  const body = await c.req.json<{ account?: unknown; confirmation?: unknown }>().catch(() => null);
+  if (body?.account !== user.id || body.confirmation !== "注销账号") {
+    return c.json({ error: "invalid_confirmation", message: "请核对当前账号并输入「注销账号」。" }, 400);
+  }
+  if (!await deleteMemberAccount(db, user.id, hash)) {
+    return c.json({ error: "reauth_required", message: "请重新登录此账号，再确认注销。" }, 409);
+  }
+  return c.json({ ok: true });
+});
+
 mpApp.get("/me", async (c) => {
   const dbUser = c.env.DB_USER;
   const dbContent = c.env.DB_CONTENT;
   const user = await getUserFromRequest(dbUser, c.req);
   if (!user) return c.json({ error: "auth_required" }, 401);
 
-  const [summary, byChapter, reviewStats, credRow, profileRewardRes, unreadRow, bookmarkCountRow] =
+  const [summary, byChapter, reviewStats, credRow, profileRewards, unreadRow, bookmarkCountRow, examReadiness, referralStudent] =
     await Promise.all([
       dbUser
         .prepare(
@@ -1249,14 +1329,7 @@ mpApp.get("/me", async (c) => {
         .bind(user.id)
         .first<{ login_id: string }>()
         .catch(() => null),
-      dbUser
-        .prepare(
-          `SELECT event_key FROM point_ledger
-           WHERE user_id = ? AND event_key IN ('profile:nickname', 'profile:target_exam', 'profile:daily_goal')`
-        )
-        .bind(user.id)
-        .all<{ event_key: string }>()
-        .catch(() => ({ results: [] })),
+      readProfileRewards(dbUser, user.id),
       dbUser
         .prepare(
           `SELECT
@@ -1275,16 +1348,18 @@ mpApp.get("/me", async (c) => {
         .bind(user.id)
         .first<{ cnt: number }>()
         .catch(() => ({ cnt: 0 })),
+      readExamReadiness(dbUser, dbContent, user.id).catch(() => null),
+      readReferralStudentNumber(dbUser, user.id).catch(() => null),
     ]);
 
   const total = summary?.total ?? 0;
   const correct = summary?.correct ?? 0;
-  const claimedSet = new Set((profileRewardRes?.results || []).map((r) => r.event_key));
 
   return c.json({
     ok: true,
     user,
     today: beijingDate(),
+    referralStudentNumber: referralStudent?.discoverable ? formatStudentNumber(referralStudent.number) : null,
     checkedInToday: user.lastCheckinDate === beijingDate(),
     summary: {
       total,
@@ -1298,10 +1373,13 @@ mpApp.get("/me", async (c) => {
       bookmarkCount: bookmarkCountRow?.cnt ?? 0,
     },
     byChapter,
+    examReadiness,
+    avatarGroups,
+    profileRewards,
     claimedProfileRewards: {
-      nickname: claimedSet.has("profile:nickname"),
-      targetExam: claimedSet.has("profile:target_exam"),
-      dailyGoal: claimedSet.has("profile:daily_goal"),
+      nickname: profileRewards.nickname !== null,
+      targetExam: profileRewards.targetExam !== null,
+      dailyGoal: profileRewards.dailyGoal !== null,
     },
     hasPassword: Boolean(credRow?.login_id),
     loginId: credRow?.login_id || "",

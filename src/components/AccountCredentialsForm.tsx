@@ -49,7 +49,7 @@ export default function AccountCredentialsForm({ initialLoginId, defaultOpen = f
   }
 
   return (
-    <div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border-hairline);">
+    <div>
       <button type="button" class="btn btn-ghost btn-sm ic-inline" style="padding-left:0;" onClick={() => setOpen((v) => !v)}>
         {open ? (
           <>

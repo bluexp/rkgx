@@ -1,0 +1,62 @@
+---
+import LucideIcon from "@/components/LucideIcon.astro";
+import MemberAvatar from "@/components/MemberAvatar.astro";
+import { genderLabels } from "@/lib/member-profile-details";
+import { formatStudentNumber } from "@/lib/student-number";
+import type { StudyPartnerIdentity, StudyPartnerProfile } from "@/lib/study-partners";
+
+interface Props {
+  member: StudyPartnerIdentity;
+  details?: Pick<StudyPartnerProfile, "birth_month" | "gender" | "province">;
+  expandable?: boolean;
+}
+const { member, details, expandable = false } = Astro.props;
+const birthMonth = details?.birth_month?.split("-");
+const fields = [
+  { label: "出生年月", value: birthMonth ? `${birthMonth[0]} 年 ${Number(birthMonth[1])} 月` : null },
+  { label: "性别", value: details?.gender ? genderLabels[details.gender] : null },
+  { label: "所在省份", value: details?.province },
+].filter(field => field.value);
+const Profile = expandable ? "details" : "div";
+const IdentityRow = expandable ? "summary" : "div";
+---
+
+<Profile class:list={["partner-profile", { expandable }]}>
+  <IdentityRow class="identity-row" aria-label={expandable ? `查看${member.nickname}的可见资料` : undefined}>
+    <MemberAvatar url={member.avatar_url} nickname={member.nickname} size={42} square />
+    <span class="identity">
+      <span class="name">
+        <strong>{member.nickname}</strong>
+        {expandable && <span class="chevron"><LucideIcon name="chevron-right" size={16} /></span>}
+      </span>
+      <span class="tabular detail">
+        <span>学号 {formatStudentNumber(member.number)}</span>
+        {member.target_exam && <span>{member.target_exam}</span>}
+        {!expandable && fields.map(field => <span>{field.label} {field.value}</span>)}
+      </span>
+    </span>
+  </IdentityRow>
+  {expandable && (fields.length ? (
+    <dl class="visible-profile tabular" aria-label="可见资料">
+      {fields.map(field => <div><dt>{field.label}</dt><dd>{field.value}</dd></div>)}
+    </dl>
+  ) : <p class="visible-profile">对方暂无更多公开资料。</p>)}
+</Profile>
+
+<style>
+  .partner-profile { min-width: 0; }
+  .expandable { flex: 1 1 150px; }
+  .identity-row { display: flex; gap: 12px; align-items: center; }
+  .identity { min-width: 0; overflow-wrap: anywhere; }
+  .name { display: inline-flex; align-items: center; gap: 4px; }
+  .detail { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 2px; color: var(--ink-muted); font-size: 13px; }
+  summary.identity-row { width: fit-content; max-width: 100%; cursor: pointer; list-style: none; }
+  summary.identity-row::-webkit-details-marker { display: none; }
+  summary.identity-row:is(:hover, :focus-visible) .name { color: var(--brand); }
+  .chevron { display: inline-grid; flex: none; color: var(--brand); }
+  details[open] .chevron { transform: rotate(90deg); }
+  .visible-profile { margin: 10px 0 0 54px; color: var(--ink-muted); font-size: 13px; }
+  dl.visible-profile { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+  dl.visible-profile > div { display: flex; flex-wrap: wrap; gap: 0 5px; }
+  .visible-profile dd { margin: 0; color: var(--ink-primary); }
+</style>

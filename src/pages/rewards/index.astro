@@ -6,6 +6,7 @@ import RewardsStore, {
   type RedemptionEntry,
   type RewardItem,
 } from "@/components/RewardsStore";
+import { POINTS_PER_GX } from "@/lib/gx-exchange";
 import { beijingDate } from "@/lib/points";
 
 const dbUser = Astro.locals.runtime.env.DB_USER;
@@ -56,11 +57,13 @@ if (user) {
 }
 ---
 
-<BaseLayout title="GX 币商城与学习积分" activeNav="rewards">
+<BaseLayout title="GX 币商城与学分" activeNav="rewards" wrapMobileHeader>
   <section class="wrap" style="max-width:980px;padding-top:26px;padding-bottom:44px;">
     <RewardsStore
       client:load
       isLoggedIn={Boolean(user)}
+      accountId={user?.id ?? null}
+      pointsPerGx={POINTS_PER_GX}
       initialBalance={user?.pointsBalance ?? 0}
       initialLifetime={user?.pointsLifetime ?? 0}
       initialGxBalance={user?.gxCoinsBalance ?? 0}

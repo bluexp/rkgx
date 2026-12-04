@@ -45,7 +45,7 @@ const MSG_CAT: Record<string, { label: string; cls: string }> = {
 const TKT_CAT: Record<string, string> = {
   question: "题目疑问",
   content: "内容勘误",
-  account: "账号与积分",
+  account: "账号与学分",
   suggestion: "功能建议",
   other: "其他问题",
 };

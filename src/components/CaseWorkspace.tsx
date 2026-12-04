@@ -5,10 +5,11 @@ interface Props {
   partsCount: number;
   answer: string;
   learningAnswerHtml?: string;
-  isLoggedIn: boolean;
+  userId?: string;
 }
 
-export default function CaseWorkspace({ caseId, partsCount, answer, learningAnswerHtml, isLoggedIn }: Props) {
+export default function CaseWorkspace({ caseId, partsCount, answer, learningAnswerHtml, userId }: Props) {
+  const storageKey = userId ? `rkgx_member_case:${userId}:${caseId}` : `rkgx_case_${caseId}`;
   const [drafts, setDrafts] = useState<Record<number, string>>({});
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "local">("idle");
   const [pointsMsg, setPointsMsg] = useState("");
@@ -17,12 +18,12 @@ export default function CaseWorkspace({ caseId, partsCount, answer, learningAnsw
   useEffect(() => {
     // Load localStorage first
     try {
-      const local = JSON.parse(localStorage.getItem(`rkgx_case_${caseId}`) || "{}");
+      const local = JSON.parse(localStorage.getItem(storageKey) || "{}");
       if (local && typeof local === "object") setDrafts(local);
     } catch {}
 
     // Overlay cloud drafts if WeChat logged in
-    if (isLoggedIn) {
+    if (userId) {
       fetch(`/api/v1/drafts/case/${encodeURIComponent(caseId)}`)
         .then((r) => r.json() as Promise<{ drafts?: { part_no: number; content: string }[] }>)
         .then((data) => {
@@ -35,16 +36,16 @@ export default function CaseWorkspace({ caseId, partsCount, answer, learningAnsw
         })
         .catch(() => {});
     }
-  }, [caseId, isLoggedIn]);
+  }, [caseId, storageKey, userId]);
 
   async function savePart(partNo: number, content: string) {
     const next = { ...drafts, [partNo]: content };
     setDrafts(next);
     try {
-      localStorage.setItem(`rkgx_case_${caseId}`, JSON.stringify(next));
+      localStorage.setItem(storageKey, JSON.stringify(next));
     } catch {}
 
-    if (!isLoggedIn) {
+    if (!userId) {
       setSaveState("local");
       return;
     }
@@ -59,7 +60,7 @@ export default function CaseWorkspace({ caseId, partsCount, answer, learningAnsw
         const data = (await res.json()) as { pointsAwarded?: number; pointsBalance?: number };
         setSaveState("saved");
         if (data.pointsAwarded && data.pointsAwarded > 0) {
-          setPointsMsg(`✦ 撰写案例草稿获 +${data.pointsAwarded} 积分（当前 ${data.pointsBalance} 分）`);
+          setPointsMsg(`✦ 撰写案例草稿获 +${data.pointsAwarded} 学分（当前 ${data.pointsBalance} 分）`);
         }
       } else {
         setSaveState("local");
@@ -119,7 +120,7 @@ export default function CaseWorkspace({ caseId, partsCount, answer, learningAnsw
           <button type="button" class="btn btn-primary" onClick={() => setShowAnswer((v) => !v)}>
             {showAnswer ? "收起参考答案" : "查看参考答案"}
           </button>
-          {!isLoggedIn && (
+          {!userId && (
             <a href={`/login/?next=${encodeURIComponent(`/exams/cases/${caseId}/`)}`} class="btn btn-wechat btn-sm">
               微信登录同步草稿
             </a>

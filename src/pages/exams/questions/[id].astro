@@ -4,6 +4,7 @@ import { checkContentScrapeGuard, contentLimitResponse, isFreeGuestQuestion, use
 import LearningConceptAssets from "@/components/LearningConceptAssets.astro";
 import QuestionRunner, { type QuestionData, type QuestionPart } from "@/components/QuestionRunner";
 import GuestUnlockGate from "@/components/GuestUnlockGate.astro";
+import { getQuestionProgress } from "@/lib/question-progress";
 
 const db = Astro.locals.runtime.env.DB_CONTENT;
 const dbUser = Astro.locals.runtime.env.DB_USER;
@@ -43,14 +44,13 @@ const denial = await checkContentScrapeGuard(dbUser, user, "question", row.id);
 if (denial) return contentLimitResponse(denial);
 const watermark = await userWatermark(dbUser, user?.id, Astro.locals.runtime.env.SESSION_SECRET);
 
-const isBookmarked = user
-  ? Boolean(
-      await dbUser
-        .prepare("SELECT 1 FROM bookmarks WHERE user_id = ? AND entity_type = 'question' AND entity_id = ? LIMIT 1")
-        .bind(user.id, row.id)
-        .first()
-    )
-  : false;
+const [bookmark, progress] = await Promise.all([
+  user ? dbUser
+    .prepare("SELECT 1 FROM bookmarks WHERE user_id = ? AND entity_type = 'question' AND entity_id = ? LIMIT 1")
+    .bind(user.id, row.id)
+    .first() : null,
+  getQuestionProgress(dbUser, user?.id, [row]),
+]);
 
 // Compute prev/next within current paper or chapter context
 let prevUrl: string | null = null;
@@ -121,7 +121,7 @@ const backHref = paperParam
       <GuestUnlockGate
         nextUrl={`${Astro.url.pathname}${Astro.url.search}`}
         title="登录后解锁全部题库与解析"
-        desc="未登录访客每组可免费试做前 3 题，微信免费登录后即可解锁全部真题、原创练习与错题复习功能。"
+        desc="访客每组可试做前 3 题。微信登录后可查看全部真题和原创练习，并复习错题。"
         backHref={backHref}
         backLabel="← 返回题目列表"
       />
@@ -130,7 +130,8 @@ const backHref = paperParam
         client:load
         question={question}
         isLoggedIn={Boolean(user)}
-        initialBookmarked={isBookmarked}
+        initialBookmarked={Boolean(bookmark)}
+        initialAttemptCount={progress.get(row.id)?.count ?? 0}
         prevUrl={prevUrl}
         nextUrl={nextUrl}
       />

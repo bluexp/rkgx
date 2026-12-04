@@ -22,6 +22,7 @@ import sys
 import time
 from html import escape
 from pathlib import Path
+from export_essays import essay_insert_sql
 
 CLOUD_APP = Path(__file__).resolve().parent.parent
 WORKSPACE = CLOUD_APP.parent
@@ -748,6 +749,7 @@ def main():
         "DELETE FROM supplement_topics;",
         "DELETE FROM calculation_topics;",
         "DELETE FROM cases;",
+        "DELETE FROM essay_materials;",
         "DELETE FROM questions;",
         "DELETE FROM papers;",
         "DELETE FROM articles;",
@@ -820,6 +822,8 @@ def main():
             f"{sql_str(c['topic'] + ' · ' + c['label'])}, {sql_str(case_subtitle)}, "
             f"{sql_str(c['stem'][:1200])});"
         )
+
+    stmts.append(essay_insert_sql())
 
     for idx, t in enumerate(calc_topics, start=1):
         stmts.append(

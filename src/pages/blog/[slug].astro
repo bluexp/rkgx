@@ -38,7 +38,7 @@ const isBookmarked = Boolean(bookmarkedRow);
 const initialViews = viewStatRow?.view_count ?? 0;
 ---
 
-<BaseLayout title={post.title} description={post.summary} activeNav="blog">
+<BaseLayout title={post.title} description={post.summary} activeNav="blog" wrapMobileHeader>
   <div class="wrap" style="padding:28px 18px 56px;max-width:860px;">
     <article class="article-paper">
       <div class="article-breadcrumb">

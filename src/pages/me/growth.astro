@@ -1,0 +1,79 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import LucideIcon from "@/components/LucideIcon.astro";
+import { readMemberGrowth } from "@/lib/member-growth";
+import { parseUtcMillis } from "@/lib/time";
+import "@/styles/growth.css";
+
+const user = Astro.locals.user;
+if (!user) return Astro.redirect("/login/?next=%2Fme%2Fgrowth%2F");
+
+Astro.response.headers.set("Cache-Control", "private, no-store");
+Astro.response.headers.set("X-Robots-Tag", "noindex");
+
+const growth = await readMemberGrowth(Astro.locals.runtime.env.DB_USER, user.id);
+if (!growth) return Astro.redirect("/login/?next=%2Fme%2Fgrowth%2F");
+
+const number = new Intl.NumberFormat("zh-CN");
+const date = new Intl.DateTimeFormat("zh-CN", { dateStyle: "long", timeZone: "Asia/Shanghai" });
+const joinedAt = parseUtcMillis(growth.joinedAt);
+const metrics = [
+  { label: "读过的笔记与改写版", value: growth.readArticles },
+  { label: "标记完读篇目", value: growth.completedArticles },
+  { label: "作答次数", value: growth.attempts },
+  { label: "已掌握错题", value: growth.mastered },
+];
+const milestones = growth.milestones
+  .map(({ label, at }) => ({ label, millis: parseUtcMillis(at) }))
+  .filter((entry): entry is { label: string; millis: number } => entry.millis !== null)
+  .sort((a, b) => b.millis - a.millis);
+const accuracy = growth.attempts ? Math.round(growth.correct / growth.attempts * 100) : null;
+---
+
+<BaseLayout title="成长档案" activeNav="me" wrapMobileHeader>
+  <div class="wrap growth-page">
+    <a class="growth-back" href="/me/"><LucideIcon name="chevron-right" size={14} />个人中心</a>
+    <header class="growth-header">
+      <h1>成长档案</h1>
+      <p>{user.nickname}{joinedAt !== null && <> · {date.format(joinedAt)}加入小站</>}</p>
+    </header>
+
+    <section class="growth-section" aria-labelledby="learning-totals">
+      <h2 id="learning-totals">学习累计</h2>
+      <dl class="growth-metrics">
+        {metrics.map(({ label, value }) => (
+          <div class="growth-metric">
+            <dt>{label}</dt>
+            <dd>{number.format(value)}</dd>
+          </div>
+        ))}
+      </dl>
+      {accuracy !== null && <p class="growth-note">答对 {number.format(growth.correct)} 次 · 正确率 {accuracy}%</p>}
+    </section>
+
+    <section class="growth-section" aria-labelledby="learning-milestones">
+      <h2 id="learning-milestones">学习里程碑</h2>
+      <ol class="growth-rows" role="list">
+        {milestones.map(({ label, millis }) => (
+          <li class="growth-row">
+            <time class="growth-date" datetime={new Date(millis).toISOString()}>{date.format(millis)}</time>
+            <span>{label}</span>
+          </li>
+        ))}
+      </ol>
+      {milestones.length <= 1 && (
+        <p class="growth-note">开始读笔记或作答后，这里会记下你的第一个学习节点。</p>
+      )}
+    </section>
+
+    <div class="growth-actions">
+      <a class="growth-link" href="/study/">读学习笔记 <LucideIcon name="chevron-right" size={14} /></a>
+      <a class="growth-link" href="/exams/">做题 <LucideIcon name="chevron-right" size={14} /></a>
+      <a class="growth-link" href="/review/">复习错题 <LucideIcon name="chevron-right" size={14} /></a>
+    </div>
+  </div>
+</BaseLayout>
+
+<style>
+  .growth-actions { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 20px; }
+</style>

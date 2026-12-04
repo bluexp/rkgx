@@ -29,7 +29,7 @@ I want to keep this project open source, free, and focused on one exam. My aim i
 | Layer | Implementation |
 | --- | --- |
 | Pages and interactions | Astro 5 renders pages on the server. Preact powers interactive components such as quizzes and search. Both use TypeScript. |
-| API | Hono serves the web and WeChat Mini Program APIs. Zod validates request parameters. |
+| API | The web app and the production WeChat Mini Program share the site's Hono HTTPS API. Zod validates request parameters. |
 | Data | Three Cloudflare D1 databases store study content, user records, and essay assistant releases. Drizzle describes the schemas, SQL migrations maintain them, and FTS5 powers full-text search. |
 | Hosting | Cloudflare Workers runs the application, Workers Static Assets serves build output, and Wrangler deploys both. The configuration also binds an R2 media bucket. |
 

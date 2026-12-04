@@ -1,5 +1,6 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
+import { getQuestionProgress } from "@/lib/question-progress";
 import { FREE_QUESTION_LIMIT, getFreeGuestQuestionIds, questionListStem } from "@/lib/security";
 
 const db = Astro.locals.runtime.env.DB_CONTENT;
@@ -40,6 +41,7 @@ const [chaptersRes, questionsRes, studyRes] = await Promise.all([
 const chapters = chaptersRes.results || [];
 const currentChapter = chapters.find((c) => c.code === activeChapter) || chapters[0];
 const list = questionsRes.results || [];
+const progress = await getQuestionProgress(Astro.locals.runtime.env.DB_USER, user?.id, list);
 const studyLinks = studyRes.results || [];
 const firstQuestion = list.find((q) => !freeIds || freeIds.has(q.id));
 ---
@@ -95,9 +97,9 @@ const firstQuestion = list.find((q) => !freeIds || freeIds.has(q.id));
 
     {isGuest && (
       <div class="guest-preview-bar">
-        <span>未登录每组可免费试做前 {EXAM_FREE_LIMIT} 题，其余题目已置灰，微信免费登录后即可全部解锁。</span>
+        <span>访客每组可试做前 {EXAM_FREE_LIMIT} 题。微信登录后可继续做其余题目。</span>
         <a href={`/login/?next=${encodeURIComponent(`/learn/?chapter=${activeChapter}`)}`} class="btn btn-primary btn-sm">
-          免费登录解锁 →
+          微信登录 →
         </a>
       </div>
     )}
@@ -109,6 +111,7 @@ const firstQuestion = list.find((q) => !freeIds || freeIds.has(q.id));
       <div class="q-list-card">
         {list.map((q, idx) => {
           const locked = freeIds !== null && !freeIds.has(q.id);
+          const record = progress.get(q.id);
           const target = `/exams/questions/${q.id}/?chapter=${activeChapter}`;
           const href = locked ? `/login/?next=${encodeURIComponent(target)}` : target;
           return (
@@ -118,6 +121,7 @@ const firstQuestion = list.find((q) => !freeIds || freeIds.has(q.id));
                 <div class="q-row-stem">{questionListStem(q.stem, locked)}</div>
                 <div style="font-size:11.5px;color:var(--ink-muted);margin-top:3px;">
                   {q.bank_type === "original" ? "原创题" : "历年真题"} · {q.source_label}
+                  {record && <> · <span class="q-attempt-count">已做 {record.count} 次</span></>}
                 </div>
               </div>
               <div class="q-row-meta">

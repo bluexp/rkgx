@@ -11,8 +11,8 @@ interface Props {
 
 const {
   nextUrl,
-  title = "免费登录后查看完整内容",
-  desc = "未登录访客可免费试看前 5 篇，微信免费登录后立即解锁全部学习笔记、教材改写版与历年真题题库。",
+  title = "微信登录后查看完整内容",
+  desc = "访客可先试读文章或试做题目。微信登录后可继续学习并保存学习记录。",
   backHref,
   backLabel = "← 返回列表",
 } = Astro.props;
@@ -36,7 +36,7 @@ const loginHref = `/login/?next=${encodeURIComponent(nextUrl)}`;
   </p>
   <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;">
     <a href={loginHref} class="btn btn-wechat btn-sm" style="padding:0 18px;min-height:38px;font-size:14px;">
-      微信免费登录解锁 →
+      微信登录 →
     </a>
     {backHref && (
       <a href={backHref} class="btn btn-secondary btn-sm" style="min-height:38px;">

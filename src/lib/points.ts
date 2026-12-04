@@ -43,18 +43,21 @@ export interface AwardResult {
   title: string;
 }
 
-export async function awardPoints(
+interface PointAward {
+  userId: string;
+  eventType: "checkin" | "read" | "attempt" | "review_pass" | "case_draft" | "daily_goal" | "errata" | "profile";
+  eventKey: string;
+  points: number;
+  title: string;
+  dailyCap?: number;
+}
+
+export function preparePointAward(
   dbUser: D1Database,
-  params: {
-    userId: string;
-    eventType: "checkin" | "read" | "attempt" | "review_pass" | "case_draft" | "daily_goal" | "errata" | "profile";
-    eventKey: string;
-    points: number;
-    title: string;
-    dailyCap?: number;
-  }
-): Promise<AwardResult> {
-  const now = new Date();
+  params: PointAward,
+  now: Date,
+  changedField?: { column: "nickname" | "target_exam" | "daily_goal"; value: string | number }
+) {
   const bizDate = beijingDate(now);
   const nowIso = now.toISOString();
   const ledgerId = `pt_${randomHex(10)}`;
@@ -67,13 +70,21 @@ export async function awardPoints(
        SELECT COALESCE(SUM(delta), 0) FROM point_ledger
        WHERE user_id = u.id AND event_type = ? AND biz_date = ? AND delta > 0
      ) <= ?)
+     ${changedField ? `AND u.${changedField.column} <> ?` : ""}
      ON CONFLICT(user_id, event_key) DO NOTHING`
   ).bind(ledgerId, params.eventType, params.eventKey, params.points, params.points,
-    params.title, bizDate, nowIso, params.userId, cap, params.points, params.eventType, bizDate, cap);
+    params.title, bizDate, nowIso, params.userId, cap, params.points, params.eventType, bizDate, cap,
+    ...(changedField ? [changedField.value] : []));
   const credit = dbUser.prepare(
     `UPDATE users SET points_balance = points_balance + ?, points_lifetime = points_lifetime + ?, updated_at = ?
      WHERE id = ? AND EXISTS (SELECT 1 FROM point_ledger WHERE id = ?)`
   ).bind(params.points, params.points, nowIso, params.userId, ledgerId);
+  return [insert, credit] as const;
+}
+
+export async function awardPoints(dbUser: D1Database, params: PointAward): Promise<AwardResult> {
+  const [insert, credit] = preparePointAward(dbUser, params, new Date());
+  const cap = params.dailyCap ?? null;
   const read = dbUser.prepare(
     `SELECT points_balance, EXISTS (SELECT 1 FROM point_ledger WHERE user_id = users.id AND event_key = ?) AS claimed
      FROM users WHERE id = ?`
@@ -228,138 +239,70 @@ export async function redeemReward(
   const nowIso = new Date().toISOString();
   const bizDate = beijingDate();
 
-  // 1. Atomic conditional dual-currency deduction (prevents race-condition negative balances)
-  const deduct = await dbUser
-    .prepare(
-      `UPDATE users
-       SET points_balance = points_balance - ?,
-           gx_coins_balance = gx_coins_balance - ?,
-           updated_at = ?
-       WHERE id = ? AND points_balance >= ? AND gx_coins_balance >= ?`
-    )
-    .bind(pointsNeeded, gxNeeded, nowIso, params.userId, pointsNeeded, gxNeeded)
-    .run();
-
-  if ((deduct.meta?.changes ?? 0) === 0) {
-    const errText =
-      payMode === "gx"
-        ? `当前 GX 币不足（需 ${gxNeeded} 枚 GX 币）。当日积分超 500 且位列前 5 名，次日凌晨 01:00 自动发放 1 枚 GX 币！`
-        : payMode === "both"
-        ? `余额不足（需 ${gxNeeded} GX 币 + ${pointsNeeded} 积分），请继续冲榜攒币！`
-        : "当前可用积分不足，继续学习积累积分吧！";
-    return { ok: false, error: errText, status: 400 };
-  }
-
-  // 2. Atomic stock deduction (if limited stock)
-  if (reward.stock > 0) {
-    const stockRes = await dbUser
-      .prepare(
-        `UPDATE reward_items
-         SET stock = stock - 1, redeemed_count = redeemed_count + 1
-         WHERE id = ? AND stock > 0`
-      )
-      .bind(reward.id)
-      .run();
-
-    if ((stockRes.meta?.changes ?? 0) === 0) {
-      // Refund immediately if stock ran out between check and update
-      await dbUser
-        .prepare("UPDATE users SET points_balance = points_balance + ?, gx_coins_balance = gx_coins_balance + ? WHERE id = ?")
-        .bind(pointsNeeded, gxNeeded, params.userId)
-        .run();
-      return { ok: false, error: "手慢了一步，该礼品刚刚兑完（已原路退回）", status: 409 };
-    }
-  } else {
-    await dbUser
-      .prepare("UPDATE reward_items SET redeemed_count = redeemed_count + 1 WHERE id = ?")
-      .bind(reward.id)
-      .run();
-  }
-
-  const userAfter = await dbUser
-    .prepare("SELECT points_balance, gx_coins_balance FROM users WHERE id = ?")
-    .bind(params.userId)
-    .first<{ points_balance: number; gx_coins_balance: number }>();
-  const balance = userAfter?.points_balance ?? 0;
-  const gxBalance = userAfter?.gx_coins_balance ?? 0;
-
   const redemptionId = `rdm_${randomHex(10)}`;
   const rawCode = randomHex(4).toUpperCase();
-  const voucherCode = `RKGX-${rawCode.slice(0, 4)}-${rawCode.slice(4, 8)}`;
-
-  const stmts: D1PreparedStatement[] = [
-    dbUser
-      .prepare(
-        `INSERT INTO redemptions
-          (id, voucher_code, user_id, reward_id, reward_title, points_spent, gx_coins_spent, status, contact_wechat, recipient_name, recipient_phone, shipping_address, note, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .bind(
-        redemptionId,
-        voucherCode,
-        params.userId,
-        reward.id,
-        reward.title,
-        pointsNeeded,
-        gxNeeded,
-        params.contactWechat.trim(),
-        (params.recipientName || "").trim(),
-        (params.recipientPhone || "").trim(),
-        (params.shippingAddress || "").trim(),
-        (params.note || "").trim(),
-        nowIso,
-        nowIso
-      ),
+  const voucherCode = `RKGX-${rawCode.slice(0, 4)}-${rawCode.slice(4)}`;
+  // Reserve stock and charge the member in the same transaction as the order.
+  // Account deletion can then release exactly the reservations it removes.
+  const hasOrder = "EXISTS (SELECT 1 FROM redemptions WHERE id = ?)";
+  const stmts = [
+    dbUser.prepare(
+      `INSERT INTO redemptions
+         (id, voucher_code, user_id, reward_id, reward_title, points_spent, gx_coins_spent, status,
+          contact_wechat, recipient_name, recipient_phone, shipping_address, note, created_at, updated_at)
+       SELECT ?, ?, u.id, r.id, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?
+       FROM users u, reward_items r
+       WHERE u.id = ? AND r.id = ? AND r.is_active = 1 AND r.stock <> 0
+         AND u.points_balance >= ? AND u.gx_coins_balance >= ?`
+    ).bind(redemptionId, voucherCode, reward.title, pointsNeeded, gxNeeded, params.contactWechat.trim(),
+      (params.recipientName || "").trim(), (params.recipientPhone || "").trim(),
+      (params.shippingAddress || "").trim(), (params.note || "").trim(), nowIso, nowIso,
+      params.userId, reward.id, pointsNeeded, gxNeeded),
+    dbUser.prepare(
+      `UPDATE reward_items SET stock = CASE WHEN stock > 0 THEN stock - 1 ELSE stock END,
+         redeemed_count = redeemed_count + 1 WHERE id = ? AND ${hasOrder}`
+    ).bind(reward.id, redemptionId),
+    dbUser.prepare(
+      `UPDATE users SET points_balance = points_balance - ?, gx_coins_balance = round(gx_coins_balance - ?, 1),
+         updated_at = ? WHERE id = ? AND ${hasOrder} RETURNING points_balance, gx_coins_balance`
+    ).bind(pointsNeeded, gxNeeded, nowIso, params.userId, redemptionId),
   ];
 
   if (pointsNeeded > 0) {
-    stmts.push(
-      dbUser
-        .prepare(
-          `INSERT INTO point_ledger (id, user_id, event_type, event_key, delta, balance_after, title, biz_date, created_at)
-           VALUES (?, ?, 'redeem', ?, ?, ?, ?, ?, ?)`
-        )
-        .bind(
-          `pt_${randomHex(10)}`,
-          params.userId,
-          `redeem:${redemptionId}`,
-          -pointsNeeded,
-          balance,
-          `商城兑换：${reward.title}`,
-          bizDate,
-          nowIso
-        )
-    );
+    stmts.push(dbUser.prepare(
+      `INSERT INTO point_ledger (id, user_id, event_type, event_key, delta, balance_after, title, biz_date, created_at)
+       SELECT ?, id, 'redeem', ?, ?, points_balance, ?, ?, ? FROM users WHERE id = ? AND ${hasOrder}`
+    ).bind(`pt_${randomHex(10)}`, `redeem:${redemptionId}`, -pointsNeeded, `商城兑换：${reward.title}`,
+      bizDate, nowIso, params.userId, redemptionId));
   }
-
   if (gxNeeded > 0) {
-    stmts.push(
-      dbUser
-        .prepare(
-          `INSERT INTO gx_coin_ledger (id, user_id, event_type, event_key, delta, balance_after, title, biz_date, created_at)
-           VALUES (?, ?, 'spend', ?, ?, ?, ?, ?, ?)`
-        )
-        .bind(
-          `gx_${randomHex(10)}`,
-          params.userId,
-          `spend:${redemptionId}`,
-          -gxNeeded,
-          gxBalance,
-          `商城购物：${reward.title}`,
-          bizDate,
-          nowIso
-        )
-    );
+    stmts.push(dbUser.prepare(
+      `INSERT INTO gx_coin_ledger (id, user_id, event_type, event_key, delta, balance_after, title, biz_date, created_at)
+       SELECT ?, id, 'spend', ?, ?, gx_coins_balance, ?, ?, ? FROM users WHERE id = ? AND ${hasOrder}`
+    ).bind(`gx_${randomHex(10)}`, `spend:${redemptionId}`, -gxNeeded, `商城购物：${reward.title}`,
+      bizDate, nowIso, params.userId, redemptionId));
   }
 
-  await dbUser.batch(stmts);
+  const [, , charged] = await dbUser.batch<{ points_balance: number; gx_coins_balance: number }>(stmts);
+  const balances = charged.results[0];
+  if (!balances) {
+    const available = await dbUser.prepare("SELECT stock FROM reward_items WHERE id = ? AND is_active = 1")
+      .bind(reward.id).first<{ stock: number }>();
+    if (!available) return { ok: false, error: "礼品不存在或已下架", status: 404 };
+    if (available.stock === 0) return { ok: false, error: "该礼品库存已兑完", status: 409 };
+    const error = payMode === "gx"
+      ? `当前 GX 币不足（需 ${gxNeeded} 枚 GX 币）。当日学分超 500 且位列前 5 名，次日凌晨 01:00 自动发放 1 枚 GX 币！`
+      : payMode === "both" ? `余额不足（需 ${gxNeeded} GX 币 + ${pointsNeeded} 学分），请继续冲榜攒币！`
+      : `当前可用学分不足（需 ${pointsNeeded} 学分），请继续学习积累学分吧！`;
+    return { ok: false, error, status: 400 };
+  }
 
   return {
     ok: true,
     redemptionId,
     voucherCode,
-    balance,
-    gxBalance,
+    balance: balances.points_balance,
+    gxBalance: balances.gx_coins_balance,
     pointsSpent: pointsNeeded,
     gxCoinsSpent: gxNeeded,
     rewardTitle: reward.title,

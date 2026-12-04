@@ -1,0 +1,94 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import { SESSION_COOKIE, extractSessionToken, sha256Hex } from "@/lib/auth";
+import { canConfirmDeletion, deleteMemberAccount } from "@/lib/member-deletion";
+
+const user = Astro.locals.user;
+if (!user) return Astro.redirect("/login/?next=/me/delete/");
+if (user.role !== "learner") return new Response("仅学伴账号可以自助注销。", { status: 403 });
+
+const { request } = Astro;
+const db = Astro.locals.runtime.env.DB_USER;
+const token = extractSessionToken(request.headers.get("cookie"))!;
+const hash = await sha256Hex(token);
+const fresh = await canConfirmDeletion(db, user.id, hash);
+let error = "";
+
+if (request.method === "POST") {
+  if (request.headers.get("origin") !== Astro.url.origin) {
+    return new Response("来源校验未通过。", { status: 403 });
+  }
+  const form = await request.formData().catch(() => null);
+  if (!fresh) {
+    Astro.response.status = 403;
+  } else if (form?.get("account") !== user.id || form.get("confirmation") !== "注销账号") {
+    Astro.response.status = 400;
+    error = "请核对当前账号，并输入完整的「注销账号」四个字。";
+  } else {
+    try {
+      const deleted = await deleteMemberAccount(db, user.id, hash);
+      if (deleted) {
+        const secure = Astro.url.protocol === "https:";
+        Astro.cookies.delete(SESSION_COOKIE, { path: "/", secure, httpOnly: true, sameSite: "lax" });
+        Astro.cookies.set("rkgx_deleted_member", user.id, {
+          path: "/login/", maxAge: 120, secure, httpOnly: true, sameSite: "lax",
+        });
+        return Astro.redirect("/login/", 303);
+      }
+      Astro.response.status = 409;
+      error = "未能注销账号，请刷新页面后重试。";
+    } catch (err) {
+      console.error("Member account deletion failed", err);
+      Astro.response.status = 500;
+      error = "注销未完成，请稍后重试。";
+    }
+  }
+}
+---
+
+<BaseLayout title="注销账号" activeNav="me">
+  <section class="wrap deletion">
+    <h1 class="serif">注销账号</h1>
+    <p>你正在注销 <strong>{user.nickname}</strong> 的账号。注销后无法恢复。</p>
+    <ul>
+      <li>网站和小程序上的学习记录、收藏、错题、云端草稿以及个人消息和提问将永久删除。</li>
+      <li>学分和 GX 币将清零，待处理的礼品兑换将取消，兑换记录和收件信息将删除。</li>
+      <li>微信将解除绑定，所有设备将退出登录。以后使用同一微信登录会创建新账号。</li>
+    </ul>
+    <p class="local-note">其他设备和旧版本浏览器中暂存的草稿，可在对应浏览器中清除本站数据。</p>
+    {fresh ? (
+      <form method="post">
+        <input type="hidden" name="account" value={user.id} />
+        <label for="confirmation">输入「注销账号」四个字以确认</label>
+        <input id="confirmation" name="confirmation" type="text" autocomplete="off" required pattern="注销账号" />
+        {error && <p class="error" role="alert">{error}</p>}
+        <div class="actions">
+          <a class="btn btn-secondary" href="/me/profile/#account-security">保留账号</a>
+          <button type="submit" class="btn danger">永久注销账号</button>
+        </div>
+      </form>
+    ) : (
+      <div class="verify">
+        <p>为确认是你本人操作，请重新登录，再确认注销。</p>
+        <div class="actions">
+          <a class="btn btn-secondary" href="/me/profile/#account-security">保留账号</a>
+          <a class="btn btn-primary" href="/login/?reauth=delete">重新验证身份</a>
+        </div>
+      </div>
+    )}
+  </section>
+</BaseLayout>
+
+<style>
+  .deletion { max-width: 640px; padding-block: 48px 64px; }
+  h1 { margin: 0 0 20px; }
+  ul { padding-left: 1.3em; color: var(--ink-secondary); }
+  li { margin-block: 8px; }
+  .local-note { color: var(--ink-muted); font-size: 14px; }
+  form, .verify { border-top: 1px solid var(--border-hairline); margin-top: 24px; padding-top: 24px; }
+  label { display: block; margin-bottom: 8px; font-weight: 600; }
+  input[type="text"] { width: 100%; max-width: 320px; padding: 10px 12px; background: var(--bg-canvas); color: var(--ink-primary); border: 1px solid var(--border-strong); border-radius: 8px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+  .danger { color: var(--err); background: var(--err-soft); border-color: currentColor; }
+  .error { color: var(--err); }
+</style>

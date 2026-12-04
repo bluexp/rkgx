@@ -97,7 +97,7 @@ export default function WeChatLoginCard({
         const data = (await res.json()) as { status?: string };
         if (data.status === "authenticated") {
           setPollStatus("done");
-          window.location.href = resetFlow ? "/me/?reset=1" : nextUrl || "/";
+          window.location.href = resetFlow ? "/me/profile/?reset=1#account-security" : nextUrl || "/";
         } else if (data.status === "suspended") {
           setPollStatus("suspended");
         } else if (data.status === "expired" || data.status === "consumed") {

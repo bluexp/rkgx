@@ -1,5 +1,7 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
+import { POINTS_PER_GX } from "@/lib/gx-exchange";
+import { GX_PUBLICATIONS } from "@/lib/gx-publication-options";
 
 const rules = [
   {
@@ -32,27 +34,39 @@ const rules = [
     desc: "完成个人中心设定的每日题数后自动发放",
     reward: "+20 分 / 天",
   },
+  {
+    title: "收到学习搭子点赞",
+    desc: "学习搭子每天可为你点一次赞，学分发给收到点赞的学伴",
+    reward: "+10 分 / 次",
+  },
 ];
 ---
 
-<BaseLayout title="积分与 GX 币规则" activeNav="rewards">
+<BaseLayout title="学分与 GX 币规则" activeNav="rewards">
   <section class="wrap rules-wrap">
     <div class="rules-back">
-      <a href="/rewards/">← 返回商城与积分</a>
+      <a href="/rewards/">← 返回商城与学分</a>
     </div>
 
-    <h1 class="rules-title">积分与 GX 币规则</h1>
+    <h1 class="rules-title">学分与 GX 币规则</h1>
     <div class="rules-accent" aria-hidden="true"></div>
 
     <div class="rules-block">
       <h2>GX 币发放与用途</h2>
+      <p>在<a href="/me/referrals/">好友推荐</a>分享你的学号或邀请链接，把网站推荐给好友。每有一位好友确认绑定，推荐人立即获得 <strong>0.1 GX</strong>，可在商城的「GX 币明细」查看。</p>
       <p>
-        系统每天凌晨 <strong>01:00</strong> 自动结算前一日学习积分，<strong>当日积分超过 500 分且排名前 5 名</strong>的会员，每人自动获赠 <strong>1 枚 GX 币</strong>（同时发送站内信通知）。GX 币与学习积分均长期有效，可用于商城兑换资料或礼品。
+        系统每天凌晨 <strong>01:00</strong> 自动结算前一日学分，<strong>当日学分超过 500 且排名前 5</strong>的学伴，每人自动获赠 <strong>1 枚 GX 币</strong>（同时发送站内信通知）。GX 币与学分均长期有效，可用于商城兑换资料或礼品。
       </p>
     </div>
 
     <div class="rules-block">
-      <h2>学习积分获取标准</h2>
+      <h2>用学分兑换 GX 币</h2>
+      <p>每 <strong>{POINTS_PER_GX} 可用学分</strong>兑换 <strong>1 GX</strong>，支持按整数选择数量。兑换记录可在学分明细和 GX 币明细查看。</p>
+      <p><a href="/rewards/career/">发布求职</a>需 {GX_PUBLICATIONS.career.cost} GX，<a href="/rewards/social/">发布交友档案</a>需 {GX_PUBLICATIONS.social.cost} GX。可用余额达到对应门槛后可以提交，审核通过并发布时扣除。</p>
+    </div>
+
+    <div class="rules-block">
+      <h2>学分获取标准</h2>
       <div class="rules-list">
         {rules.map((item) => (
           <div class="rules-row">
@@ -118,6 +132,9 @@ const rules = [
     line-height: 1.75;
     color: var(--ink-secondary);
   }
+
+  .rules-block p + p { margin-top: 10px; }
+  .rules-block p a { color: var(--brand); text-decoration: underline; }
 
   .rules-list {
     border-top: 1px solid var(--border-hairline);

@@ -60,8 +60,8 @@ const articles = articlesRes.results || [];
 
     {isGuest && (
       <div class="guest-preview-bar">
-        <span>未登录仅可免费试看前 {WEB_ARTICLE_PREVIEW_COUNT} 篇教材改写版，其余篇目已置灰，微信免费登录后即可全部解锁。</span>
-        <a href="/login/?next=/notes/" class="btn btn-primary btn-sm">免费登录解锁 →</a>
+        <span>为减少批量抓取，访客可试读前 {WEB_ARTICLE_PREVIEW_COUNT} 篇教材改写版。微信登录后可查看全部篇目。</span>
+        <a href="/login/?next=/notes/" class="btn btn-primary btn-sm">微信登录 →</a>
       </div>
     )}
 

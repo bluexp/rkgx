@@ -1,4 +1,5 @@
 ---
+import MemberAvatar from "@/components/MemberAvatar.astro";
 import "@/styles/design-system.css";
 import SearchModal from "@/components/SearchModal";
 import LucideIcon from "@/components/LucideIcon.astro";
@@ -16,7 +17,7 @@ interface Props {
 
 const {
   title,
-  description = "软考高级信息系统项目管理师（高项）免费自学站：学习笔记、教材改写版、历年真题、案例分析与错题复习。",
+  description = "软考高级信息系统项目管理师（高项）自学站。提供学习笔记、教材改写版、历年真题、案例分析与错题复习。",
   activeNav = "home",
   versionLabel: passedVersionLabel,
   compactHome = false,
@@ -25,7 +26,7 @@ const {
 } = Astro.props;
 
 const user = Astro.locals.user;
-const fullTitle = title.includes("rkgx.cc") ? title : `${title} · 软考高项 rkgx.cc`;
+const fullTitle = title.includes("xxxtxmgls.com") ? title : `${title} · 软考高项 xxxtxmgls.com`;
 const loginHref = Astro.url.pathname.startsWith("/login")
   ? "/login/"
   : `/login/?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`;
@@ -85,7 +86,7 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
         <a class="brand" href="/">
           <span class="brand-mark" aria-hidden="true">GX</span>
           <span class="brand-title">
-            <span>rkgx.cc</span>
+            <span>xxxtxmgls.com</span>
             <span class="brand-sub">软考高项</span>
           </span>
         </a>
@@ -101,7 +102,7 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
             aria-current={activeNav === "essays" ? "page" : undefined}
             href="/exams/essays/"
           >论文</a>
-          <a class:list={["nav-link", { active: activeNav === "leaderboard" }]} href="/leaderboard/">积分榜</a>
+          <a class:list={["nav-link", { active: activeNav === "leaderboard" }]} href="/leaderboard/">学分榜</a>
         </nav>
 
         <div class="header-actions">
@@ -142,20 +143,18 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
               <a
                 href="/rewards/"
                 class="icon-btn"
-                title="GX 币与学习积分"
+                title="GX 币与学分"
                 style="background:var(--accent-amber-soft);color:var(--accent-amber);border-color:rgba(161,92,7,0.22);font-weight:700;"
               >
                 <span class="tabular ic-inline">
-                  <span>{user.gxCoinsBalance} GX</span>
+                  <span data-wallet-gx>{user.gxCoinsBalance} GX</span>
                   <span style="opacity:0.45;">·</span>
                   <LucideIcon name="sparkles" size={14} style="color:var(--brand);" />
-                  <span style="color:var(--brand);">{user.pointsBalance}</span>
+                  <span data-wallet-points style="color:var(--brand);">{user.pointsBalance}</span>
                 </span>
               </a>
               <a href="/me/" class="icon-btn" title="个人中心">
-                <span style="width:20px;height:20px;border-radius:999px;background:var(--brand-solid);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700;">
-                  {user.nickname.slice(0, 1)}
-                </span>
+                <MemberAvatar url={user.avatarUrl} nickname={user.nickname} size={20} />
                 <span style="max-width:78px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
                   {user.nickname}
                 </span>
@@ -177,14 +176,14 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
     <footer class="site-footer">
       <div class="wrap footer-inner">
         <div class="footer-info">
-          <div>
-            <strong>软考高项自学站 · rkgx.cc</strong>
-            <span style="margin-left:10px;">基于《信息系统项目管理师教程（第 4 版）》整理</span>
-          </div>
+          <a class="footer-home" href="/">
+            <span class="brand-mark footer-mark" aria-hidden="true">GX</span>
+            <strong>软考高项自学站</strong>
+            <span class="footer-domain">xxxtxmgls.com</span>
+          </a>
+          <p class="footer-note">基于《信息系统项目管理师教程（第 4 版）》整理</p>
           {versionLabel && (
-            <div class="mono" style="font-size:12px;opacity:0.85;">
-              {versionLabel}
-            </div>
+            <div class="footer-version">{versionLabel}</div>
           )}
         </div>
         <div class="footer-actions">
@@ -193,12 +192,18 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
             <a href="/blog/how-to-use-rkgx/">使用指南</a>
             <a href={feedbackHref}>问题反馈</a>
             <a href="/blog/">博客</a>
-            <a class="footer-mobile-link" href="/leaderboard/">积分榜</a>
+            <a class="footer-mobile-link" href="/leaderboard/">学分榜</a>
           </nav>
           <div class="footer-open-source">
-            <span>网站代码采用 <a href="https://github.com/bluexp/rkgx/blob/main/LICENSE">MIT 许可证</a></span>
-            <a href="https://github.com/bluexp/rkgx">查看 GitHub 源码，欢迎点个 Star</a>
+            <a href="https://github.com/bluexp/rkgx">GitHub 源码</a>
+            <a href="https://github.com/bluexp/rkgx/blob/main/LICENSE">MIT 许可证</a>
           </div>
+        </div>
+      </div>
+      <div class="wrap">
+        <div class="footer-registration">
+          <strong>辽ICP备14001509号-18</strong>
+          <a href="https://beian.miit.gov.cn/">工业和信息化部备案管理系统</a>
         </div>
       </div>
     </footer>
@@ -266,30 +271,6 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
     justify-content: center;
   }
 
-  .footer-info {
-    display: grid;
-    gap: 5px;
-  }
-
-  .footer-actions {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .footer-open-source {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px 12px;
-  }
-
-  .footer-links {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 16px;
-    color: var(--ink-secondary);
-  }
-
   .offline-banner {
     position: fixed;
     left: 50%;
@@ -313,71 +294,10 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
     }
   }
 
-  .footer-links a,
-  .footer-open-source a {
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-
-  .footer-links a:hover,
-  .footer-open-source a:hover {
-    color: var(--brand);
-  }
-
-  @media (min-width: 860px) {
-    .footer-actions {
-      margin-inline-start: auto;
-      align-items: flex-end;
-      text-align: end;
-    }
-
-    .footer-links,
-    .footer-open-source {
-      justify-content: flex-end;
-    }
-
-    .footer-mobile-link {
-      display: none;
-    }
-  }
-
-  .compact-home .site-footer {
-    padding-block: 18px;
-  }
-
-  @media (max-height: 720px) {
-    .compact-home .site-footer {
-      padding-block: 12px;
-    }
-  }
-
   @media (max-width: 430px) and (max-height: 680px), (min-width: 600px) and (max-height: 500px) {
     .compact-home {
       --header-h: 56px;
       --tabbar-h: 52px;
-    }
-
-    .compact-home .site-footer {
-      padding-block: 8px;
-      font-size: 12px;
-      line-height: 1.45;
-    }
-
-    .compact-home .footer-inner {
-      gap: 6px 12px;
-    }
-
-    .compact-home .footer-info {
-      gap: 3px;
-    }
-
-    .compact-home .footer-open-source {
-      gap: 2px 4px;
-      font-size: 12px;
-    }
-
-    .compact-home .footer-links {
-      gap: 2px 12px;
     }
   }
 
@@ -388,26 +308,6 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
 
     .compact-home .header-actions {
       gap: 4px;
-    }
-  }
-
-  @media (max-width: 360px) and (max-height: 600px) {
-    .compact-home .site-footer {
-      padding-block: 6px;
-      line-height: 1.4;
-    }
-
-    .compact-home .footer-inner {
-      gap: 4px;
-      padding-inline: 12px;
-    }
-
-    .compact-home .footer-info {
-      gap: 2px;
-    }
-
-    .compact-home .footer-open-source {
-      row-gap: 0;
     }
   }
 

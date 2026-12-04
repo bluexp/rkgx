@@ -1,0 +1,169 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import { bindMemberReferrer, ensureMemberReferral, findReferrer, referralCodePattern } from "@/lib/member-referrals";
+import { checkRateLimit } from "@/lib/security";
+import { formatStudentNumber, parseStudentNumber } from "@/lib/student-number";
+import { formatBeijingTime } from "@/lib/time";
+
+const path = "/me/referrals/";
+const user = Astro.locals.user;
+const isPost = Astro.request.method === "POST";
+const rawReferral = Astro.url.searchParams.get("ref");
+const referral = rawReferral?.trim().toUpperCase() ?? "";
+const hasReferral = rawReferral !== null || isPost;
+if (!user) {
+  const next = rawReferral === null ? path : path + "?ref=" + encodeURIComponent(referral.slice(0, 32));
+  return Astro.redirect("/login/?next=" + encodeURIComponent(next), isPost ? 303 : 302);
+}
+
+let expectedReferrerId = "";
+if (isPost) {
+  if (Astro.request.headers.get("origin") !== Astro.url.origin) {
+    return new Response("来源校验未通过。", { status: 403 });
+  }
+  const form = await Astro.request.formData().catch(() => null);
+  if (form?.get("account") !== user.id || form.get("referral") !== referral) {
+    return new Response("当前账号或邀请信息已变更，请返回好友推荐页重新确认。", { status: 400 });
+  }
+  expectedReferrerId = String(form.get("referrer") ?? "");
+}
+
+const db = Astro.locals.runtime.env.DB_USER;
+let [member, student] = await Promise.all([
+  ensureMemberReferral(db, user.id),
+  db.prepare(
+    `SELECT n.number, coalesce(p.discoverable_by_number, 1) AS discoverable
+     FROM learner_student_numbers n LEFT JOIN member_profile_details p ON p.user_id = n.user_id
+     WHERE n.user_id = ?`
+  ).bind(user.id).first<{ number: number; discoverable: number }>(),
+]);
+
+const number = parseStudentNumber(referral);
+const legacyLink = referralCodePattern.test(referral);
+const identifier = legacyLink ? referral : number;
+const lookupAllowed = number === null || await checkRateLimit(db, `referral-lookup:${user.id}`, 60, 3600);
+const candidate = identifier !== null && lookupAllowed ? await findReferrer(db, identifier) : null;
+const alreadyBound = "你已确认过推荐人，推荐人只能绑定一次。";
+let error = "";
+if (hasReferral) {
+  if (!lookupAllowed) error = "查询频率过高，请稍后再试。";
+  else if (!candidate) error = legacyLink ? "邀请链接已失效，请向好友索取学号。" : "未找到可作为推荐人的账号，请核对好友的完整学号。";
+  else if (candidate.id === user.id) error = "这是你自己的邀请信息，请填写好友的学号。";
+  else if (isPost && expectedReferrerId !== candidate.id) error = "推荐人已变更，请重新查找并确认。";
+  else if (member.referred_at) {
+    if (member.referrer_id !== candidate.id) error = alreadyBound;
+    else if (isPost) return Astro.redirect(path, 303);
+  } else if (isPost && identifier !== null) {
+    if (await bindMemberReferrer(db, user.id, identifier, candidate.id)) return Astro.redirect(path, 303);
+    member = await ensureMemberReferral(db, user.id);
+    if (member.referrer_id === candidate.id) return Astro.redirect(path, 303);
+    error = member.referred_at ? alreadyBound : "推荐关系已变更或无法绑定，请重新核对。";
+  }
+}
+if (!lookupAllowed) Astro.response.status = 429;
+else if (error && isPost) Astro.response.status = candidate ? 409 : 400;
+
+const myNumber = student ? formatStudentNumber(student.number) : null;
+const canInvite = Boolean(student?.discoverable);
+const shareUrl = new URL(canInvite ? path : "/", Astro.url.origin);
+if (canInvite && myNumber) shareUrl.searchParams.set("ref", myNumber);
+const sectionOrder = hasReferral ? ["referrer", "share"] : ["share", "referrer"];
+---
+
+<BaseLayout title="好友推荐" activeNav="me" wrapMobileHeader>
+  <div class="wrap referrals">
+    <a class="back" href="/me/">返回个人中心</a>
+    <h1 class="serif">好友推荐</h1>
+
+    {sectionOrder.map((section) => section === "referrer" ? (
+      <section aria-labelledby="my-referrer">
+        <h2 id="my-referrer">我的推荐人</h2>
+        {error && <p role="alert" class="error">{error}</p>}
+        {member.referred_at ? (
+          <div>
+            <strong>{member.referrer_name || "推荐人已注销"}</strong>
+            <p class="detail">绑定于 {formatBeijingTime(member.referred_at)}</p>
+          </div>
+        ) : candidate && !error ? (
+          <form method="post" action={path + "?ref=" + encodeURIComponent(referral)}>
+            <p>将 <strong>{candidate.nickname}</strong> 设为你的推荐人？确认后对方将获得 0.1 GX，推荐人无法更换。</p>
+            <input type="hidden" name="account" value={user.id} />
+            <input type="hidden" name="referral" value={referral} />
+            <input type="hidden" name="referrer" value={candidate.id} />
+            <div class="actions">
+              <button type="submit" class="btn btn-primary">确认绑定推荐人</button>
+              <a class="btn btn-ghost" href={path}>取消</a>
+            </div>
+          </form>
+        ) : (
+          <form method="get" action={path}>
+            <label for="ref-number">好友的学号</label>
+            <div class="actions">
+              <input id="ref-number" name="ref" type="text" inputmode="numeric" required maxlength="16"
+                pattern="[0-9]{6,16}" title="完整学号，例如 000001"
+                placeholder="例如 000001" autocomplete="off" value={legacyLink ? "" : referral} />
+              <button type="submit" class="btn btn-secondary">查找推荐人</button>
+            </div>
+          </form>
+        )}
+      </section>
+    ) : (
+      <section aria-labelledby="invite-friends">
+        <h2 id="invite-friends">推荐网站给好友</h2>
+        {canInvite ? (
+          <p>把邀请链接发给好友，或请好友在本站填写你的学号。每有一位好友确认你为推荐人，你就获得 <strong>0.1 GX</strong>。</p>
+        ) : myNumber ? (
+          <p>你可以直接分享网站链接。如需发送学号邀请，请在<a class="brand-link" href="/me/profile/#number-visibility">个人资料</a>开启学号搜索。</p>
+        ) : (
+          <p>你可以复制网站链接发给好友。取得学号后即可发送专属邀请链接。</p>
+        )}
+        <dl>
+          {myNumber && <div><dt>我的学号</dt><dd class="tabular">{myNumber}</dd></div>}
+          <div><dt>已推荐好友</dt><dd><span class="tabular">{member.referral_count}</span> 人</dd></div>
+          <div><dt>累计推荐奖励</dt><dd><span class="tabular">{member.referral_gx}</span> GX</dd></div>
+        </dl>
+        <label for="invite-url">{canInvite ? "邀请链接" : "网站链接"}</label>
+        <div class="actions">
+          <input type="url" id="invite-url" value={shareUrl.href} readonly />
+          <button type="button" id="copy-invite" class="btn btn-primary">复制链接</button>
+        </div>
+        <p id="copy-status" role="status" class="detail"></p>
+      </section>
+    ))}
+  </div>
+</BaseLayout>
+
+<script>
+  const link = document.querySelector<HTMLInputElement>("#invite-url");
+  const status = document.querySelector<HTMLElement>("#copy-status");
+  document.querySelector("#copy-invite")?.addEventListener("click", async () => {
+    if (!link || !status) return;
+    try {
+      await navigator.clipboard.writeText(link.value);
+      status.textContent = "链接已复制。";
+    } catch {
+      link.focus();
+      link.select();
+      status.textContent = "已选中链接，请手动复制。";
+    }
+  });
+</script>
+
+<style>
+  .referrals { max-width: 680px; padding-block: 32px 64px; }
+  .back, .detail, label, dt { font-size: 14px; color: var(--ink-muted); }
+  .back { color: var(--brand); }
+  .brand-link { color: var(--brand); text-decoration: underline; }
+  h1 { margin: 16px 0 26px; font-size: clamp(30px, 6vw, 42px); }
+  section { padding-block: 24px; border-top: 1px solid var(--border-hairline); }
+  h2 { margin: 0 0 14px; font-size: 20px; }
+  p { margin: 8px 0 14px; color: var(--ink-secondary); }
+  strong { color: var(--ink-primary); overflow-wrap: anywhere; }
+  .actions, dl { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  dl { gap: 16px 44px; margin: 20px 0; }
+  dd { margin: 4px 0 0; font-size: 20px; font-weight: 700; }
+  label { display: block; margin-bottom: 6px; }
+  input:not([type="hidden"]) { flex: 1 1 190px; min-width: 0; padding: 10px 12px; font: inherit; background: var(--bg-canvas); color: var(--ink-primary); border: 1px solid var(--border-strong); border-radius: 6px; }
+  .error { color: var(--err); }
+  #copy-status:empty { margin: 0; }
+</style>

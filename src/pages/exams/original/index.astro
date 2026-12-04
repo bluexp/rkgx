@@ -1,6 +1,7 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
 import Icon from "@/components/Icon";
+import { getQuestionProgress } from "@/lib/question-progress";
 import { FREE_QUESTION_LIMIT, getFreeGuestQuestionIds, questionListStem } from "@/lib/security";
 import {
   getOriginalPracticeChapters, getOriginalPracticeSectionNames, originalPracticeCategories,
@@ -19,7 +20,8 @@ type PracticeQuestion = {
 const path = "/exams/original/";
 const chapterHref = (code: string) => `${path}?chapter=${encodeURIComponent(code)}`;
 const db = Astro.locals.runtime.env.DB_CONTENT;
-const isGuest = !Astro.locals.user;
+const user = Astro.locals.user;
+const isGuest = !user;
 const requestedChapter = Astro.url.searchParams.get("chapter");
 const chapters = await getOriginalPracticeChapters(db);
 const activeChapter = chapters.find((chapter) => chapter.code === requestedChapter);
@@ -33,6 +35,7 @@ const categories = originalPracticeCategories(chapters);
 let sectionNames = new Map<string, string>();
 const questionsByChapter = new Map<string, Map<string, PracticeQuestion[]>>();
 let freeIds: Set<string> | null = null;
+let progress: Awaited<ReturnType<typeof getQuestionProgress>> = new Map();
 
 if (listingQuestions) {
   const query = `SELECT id, chapter_code, section_code, textbook_print_page, source_number, stem
@@ -47,6 +50,7 @@ if (listingQuestions) {
   ]);
   freeIds = guestIds;
   sectionNames = names;
+  progress = await getQuestionProgress(Astro.locals.runtime.env.DB_USER, user?.id, questionRes.results);
   for (const question of questionRes.results || []) {
     const sectionCode = originalPracticeSectionCode(question.section_code);
     let sections = questionsByChapter.get(question.chapter_code);
@@ -105,7 +109,7 @@ const SectionHeading = showingAll ? "h3" : "h2";
       <>
         {isGuest && (
           <div class="practice-guest">
-            <span>每章前 {FREE_QUESTION_LIMIT} 题可免费试做。</span>
+            <span>访客可试做每章前 {FREE_QUESTION_LIMIT} 题。</span>
             <a href={`/login/?next=${encodeURIComponent(activePath)}`}>登录后查看全部</a>
           </div>
         )}
@@ -127,6 +131,7 @@ const SectionHeading = showingAll ? "h3" : "h2";
                   <ul>
                     {questions.map((question) => {
                       const locked = freeIds !== null && !freeIds.has(question.id);
+                      const record = progress.get(question.id);
                       const target = `/exams/questions/${encodeURIComponent(question.id)}/?chapter=${encodeURIComponent(question.chapter_code)}&from=original`;
                       return (
                         <li>
@@ -136,6 +141,7 @@ const SectionHeading = showingAll ? "h3" : "h2";
                               <span class="practice-question-number tabular">第 {question.source_number} 题</span>
                               {question.section_code && <span class="tabular">{question.section_code}</span>}
                               {question.textbook_print_page !== null && <span class="tabular">第 {question.textbook_print_page} 页</span>}
+                              {record && <span class="q-attempt-count">已做 {record.count} 次</span>}
                             </span>
                             <span class="practice-question-icon">
                               <Icon name={locked ? "lock" : "chevron-right"} />

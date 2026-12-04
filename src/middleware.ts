@@ -36,13 +36,15 @@ function buildNormalizedCacheUrl(url: URL, contentStamp: string): string {
     }
   }
   const article = /^\/(study|notes)\/(?:\d+|r-[0-9a-f]{16})\/$/.test(url.pathname);
-  normalized.searchParams.set("__cv", `5:${contentStamp}${article ? `:${ARTICLE_MEDIA_BUILD}` : ""}`);
+  normalized.searchParams.set("__cv", `5:${contentStamp}${article ? `:${ARTICLE_MEDIA_BUILD}:miniapp-code-v1` : ""}`);
   return normalized.toString();
 }
 
 export const onRequest = defineMiddleware(async (context, next) => {
   const { request } = context;
   const url = new URL(request.url);
+  // These images are public and cacheable. Reading one must not renew a viewer's session cookie.
+  if (url.pathname.startsWith("/miniapp-code/")) return next();
   const cookieHeader = request.headers.get("cookie");
   const cookies = parseCookieHeader(cookieHeader);
   const hasSessionCookie = Boolean(cookies[SESSION_COOKIE]);

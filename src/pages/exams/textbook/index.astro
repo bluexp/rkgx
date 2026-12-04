@@ -1,5 +1,6 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
+import { getQuestionProgress } from "@/lib/question-progress";
 import { FREE_QUESTION_LIMIT, getFreeGuestQuestionIds, questionListStem } from "@/lib/security";
 
 const db = Astro.locals.runtime.env.DB_CONTENT;
@@ -36,6 +37,7 @@ const [chaptersRes, rowsRes] = await Promise.all([
 
 const chapters = chaptersRes.results || [];
 const rows = rowsRes.results || [];
+const progress = await getQuestionProgress(Astro.locals.runtime.env.DB_USER, user?.id, rows);
 const STATUS_MAP: Record<string, { label: string; cls: string }> = {
   match: { label: "答案明确", cls: "badge-ok" },
   difference: { label: "答案存疑", cls: "badge-err" },
@@ -77,14 +79,15 @@ const STATUS_MAP: Record<string, { label: string; cls: string }> = {
 
     {isGuest && (
       <div class="guest-preview-bar">
-        <span>未登录每章可免费试看前 {EXAM_FREE_LIMIT} 道课后题，其余题目已置灰，微信免费登录后即可全部解锁。</span>
-        <a href="/login/?next=/exams/textbook/" class="btn btn-primary btn-sm">免费登录解锁 →</a>
+        <span>访客每章可试做前 {EXAM_FREE_LIMIT} 道课后题。微信登录后可查看全部课后题。</span>
+        <a href="/login/?next=/exams/textbook/" class="btn btn-primary btn-sm">微信登录 →</a>
       </div>
     )}
 
     <div class="q-list-card">
       {rows.map((q, idx) => {
         const locked = freeIds !== null && !freeIds.has(q.id);
+        const record = progress.get(q.id);
         const st = STATUS_MAP[q.review_status] || { label: q.review_status, cls: "badge-muted" };
         const target = `/exams/questions/${q.id}/?chapter=${q.chapter_code}`;
         const href = locked ? `/login/?next=${encodeURIComponent(target)}` : target;
@@ -93,7 +96,10 @@ const STATUS_MAP: Record<string, { label: string; cls: string }> = {
             <span class="q-num">{locked ? "🔒" : String(idx + 1).padStart(2, "0")}</span>
             <div>
               <div class="q-row-stem">{questionListStem(q.stem, locked)}</div>
-              <div style="font-size:11.5px;color:var(--ink-muted);margin-top:3px;">{q.source_label}</div>
+              <div style="font-size:11.5px;color:var(--ink-muted);margin-top:3px;">
+                {q.source_label}
+                {record && <> · <span class="q-attempt-count">已做 {record.count} 次</span></>}
+              </div>
             </div>
             <div class="q-row-meta">
               {!locked && <span class={`badge ${st.cls}`}>{st.label}</span>}

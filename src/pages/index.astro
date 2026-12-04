@@ -1,8 +1,10 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
+import HomeSiteStats from "@/components/HomeSiteStats.astro";
 import WechatCode from "@/components/WechatCode.astro";
 import LucideIcon from "@/components/LucideIcon.astro";
 import { formatVersionLabel, getCachedSiteMeta } from "@/lib/cache";
+import { getLearnerRank } from "@/lib/leaderboard";
 import { beijingDate } from "@/lib/points";
 
 const db = Astro.locals.runtime.env.DB_CONTENT;
@@ -20,11 +22,12 @@ let todayAttemptCount = 0;
 let userReadDoneCount = 0;
 let todayPointsEarned = 0;
 let todayRankNo: number | null = null;
+let learnerRank: number | null = null;
 let recentViews: { article_id: string; series: string; title: string; slug?: string }[] = [];
 
 if (user) {
   const todayUtcStart = new Date(`${today}T00:00:00+08:00`).toISOString();
-  const [due, att, todayAtt, readDone, todayPts, recentViewsRes] = await Promise.all([
+  const [due, att, todayAtt, readDone, todayPts, recentViewsRes, rank] = await Promise.all([
     dbUser
       .prepare("SELECT count(*) AS cnt FROM review_queue WHERE user_id = ? AND stage < 3 AND due_at <= datetime('now')")
       .bind(user.id)
@@ -61,6 +64,7 @@ if (user) {
       .bind(user.id)
       .all<{ article_id: string; series: string; title: string }>()
       .catch(() => ({ results: [] })),
+    user.role === "learner" ? getLearnerRank(dbUser, user.id).catch(() => null) : Promise.resolve(null),
   ]);
 
   dueReviewCount = due?.cnt ?? 0;
@@ -69,6 +73,7 @@ if (user) {
   todayAttemptCount = todayAtt?.cnt ?? 0;
   userReadDoneCount = readDone?.cnt ?? 0;
   todayPointsEarned = todayPts?.total ?? 0;
+  learnerRank = rank;
 
   if (todayPointsEarned > 0 && user.role === "learner") {
     const rankRow = await dbUser
@@ -118,10 +123,20 @@ const totalQuestions =
   Number(meta.textbook_ex_count || 0);
 ---
 
-<BaseLayout title="软考高项自学站 · rkgx.cc" activeNav="home" versionLabel={versionLabel} compactHome={true}>
+<BaseLayout title="软考高项自学站 · xxxtxmgls.com" activeNav="home" versionLabel={versionLabel} compactHome={true} wrapMobileHeader={Boolean(user)}>
   {user ? (
     <section class="uh-stage">
       <div class="wrap uh-wrap">
+        {user.role === "learner" ? (
+          <a id="home-overview" class="uh-rank-summary" href="/leaderboard/" data-member-rank>
+            <LucideIcon name="trophy" size={16} />
+            <span>累计学分排名</span>
+            {learnerRank !== null
+              ? <span>第 <strong class="tabular" data-rank-position>{learnerRank.toLocaleString("zh-CN")}</strong> 名</span>
+              : <span>暂不可用</span>}
+            <LucideIcon name="chevron-right" size={14} />
+          </a>
+        ) : <HomeSiteStats />}
         <div class="uh-grid">
           {/* Left: Personal Editorial Open-Canvas Greeting, Metrics & Primary Actions */}
           <div class="uh-main">
@@ -261,33 +276,21 @@ const totalQuestions =
   ) : (
     <section class="gh-stage">
       <div class="wrap gh-wrap">
+        <HomeSiteStats />
         <div class="gh-grid">
-          {/* Left: Swiss Editorial Headline & Actions */}
           <div class="gh-copy">
             <span class="gh-eyebrow">
               <span class="gh-dot" aria-hidden="true"></span>
-              <span>软考高级</span>
-              <span class="gh-sep">·</span>
-              <span>第 4 版教材免费自学站</span>
+              <span>xxxtxmgls.com 是一个免费、开源的高项自学网站。</span>
             </span>
-
             <h1 class="gh-title">
               信息系统项目管理师
               <span class="gh-title-accent">教材读薄，真题练透</span>
             </h1>
-
-            <p class="gh-desc">
-              750 页官方教材不必死磕：先读<strong>学习笔记</strong>理清重点，难懂处看<strong>教材改写版</strong>，学完一章练一章真题，错题自动安排复习。
+            <p class="gh-statement">
+              本站声明：不招收学员，所以无学费，不注册会员，更无会费。<br />
+              这里只有一群目标一致，共同学习的小伙伴。
             </p>
-
-            <div class="gh-actions">
-              <a href="/study/" class="btn gh-btn-primary">
-                <span>从第 1 章读笔记</span>
-                <span class="gh-arrow" aria-hidden="true">→</span>
-              </a>
-              <a href="/notes/" class="btn btn-secondary gh-btn-sec">看教材改写版</a>
-              <a href="/learn/" class="btn btn-secondary gh-btn-sec">按章答题</a>
-            </div>
           </div>
 
           {/* Right: 2x2 Clickable Architectural Module Bento */}
@@ -511,7 +514,7 @@ const totalQuestions =
   .uh-stage {
     position: relative;
     width: 100%;
-    padding-block: clamp(16px, 3.6vh, 40px);
+    padding-block: 8px clamp(16px, 3.6vh, 40px);
     overflow: hidden;
   }
 
@@ -531,6 +534,23 @@ const totalQuestions =
     position: relative;
     z-index: 1;
   }
+
+  .uh-rank-summary {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: fit-content;
+    min-height: 32px;
+    margin-bottom: 8px;
+    margin-inline-start: auto;
+    scroll-margin-top: var(--header-h);
+    color: var(--brand);
+    font-size: 13px;
+    line-height: 1.3;
+  }
+
+  .uh-rank-summary strong { font-size: 18px; font-weight: 750; }
+  .uh-rank-summary:hover span:first-of-type { text-decoration: underline; text-underline-offset: 3px; }
 
   .uh-grid {
     display: grid;
@@ -739,7 +759,7 @@ const totalQuestions =
 
   @media (min-width: 860px) and (max-height: 720px) {
     .uh-stage {
-      padding-block: 12px;
+      padding-block-end: 12px;
     }
 
     .uh-accent-line {
@@ -757,7 +777,7 @@ const totalQuestions =
 
   @media (max-width: 859px) {
     .uh-stage {
-      padding-block: 12px 10px;
+      padding-block-end: 10px;
     }
 
     .uh-grid {
@@ -821,7 +841,7 @@ const totalQuestions =
 
   @media (max-width: 430px) and (max-height: 680px) {
     .uh-stage {
-      padding-block: 8px 6px;
+      padding-block-end: 6px;
     }
 
     .uh-accent-line {
@@ -847,7 +867,7 @@ const totalQuestions =
   .gh-stage {
     position: relative;
     width: 100%;
-    padding-block: clamp(16px, 3.6vh, 40px);
+    padding-block: 8px clamp(16px, 3.6vh, 40px);
     overflow: hidden;
   }
 
@@ -900,7 +920,7 @@ const totalQuestions =
     font-size: 12.5px;
     font-weight: 600;
     color: var(--ink-secondary);
-    margin-bottom: clamp(14px, 2.4vh, 22px);
+    margin-bottom: 10px;
   }
 
   .gh-dot {
@@ -917,7 +937,7 @@ const totalQuestions =
   }
 
   .gh-title {
-    margin: 0 0 clamp(12px, 2vh, 18px);
+    margin: 0;
     font-size: clamp(32px, 4vw, 48px);
     font-weight: 800;
     line-height: 1.18;
@@ -931,24 +951,11 @@ const totalQuestions =
     margin-top: 2px;
   }
 
-  .gh-desc {
-    margin: 0 0 clamp(20px, 3vh, 28px);
-    font-size: clamp(14.5px, 1.3vw, 15.5px);
-    line-height: 1.78;
+  .gh-statement {
+    margin: clamp(12px, 2.1vh, 18px) 0 0;
     color: var(--ink-secondary);
-    max-width: 46ch;
-  }
-
-  .gh-desc strong {
-    color: var(--ink-primary);
-    font-weight: 600;
-  }
-
-  .gh-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
+    font-size: 11px;
+    line-height: 1.65;
   }
 
   .gh-btn-primary {
@@ -1148,18 +1155,11 @@ const totalQuestions =
   /* Short Desktop Viewports (1366x768, 1280x720, etc.) */
   @media (min-width: 860px) and (max-height: 720px) {
     .gh-stage {
-      padding-block: 14px;
+      padding-block-end: 14px;
     }
 
     .gh-title {
       font-size: clamp(28px, 4.4vh, 38px);
-      margin-bottom: 10px;
-    }
-
-    .gh-desc {
-      margin-bottom: 16px;
-      font-size: 14px;
-      line-height: 1.6;
     }
 
     .gh-tile {
@@ -1186,7 +1186,7 @@ const totalQuestions =
   /* Tablet & Mobile 1-Screen Adaptation */
   @media (max-width: 859px) {
     .gh-stage {
-      padding-block: 14px 12px;
+      padding-block-end: 12px;
     }
 
     .gh-grid {
@@ -1197,22 +1197,10 @@ const totalQuestions =
     .gh-eyebrow {
       font-size: 11.5px;
       padding: 4px 10px;
-      margin-bottom: 12px;
     }
 
     .gh-title {
       font-size: clamp(26px, 7vw, 34px);
-      margin-bottom: 10px;
-    }
-
-    .gh-desc {
-      font-size: 13.5px;
-      line-height: 1.62;
-      margin-bottom: 16px;
-    }
-
-    .gh-actions {
-      gap: 8px;
     }
 
     .gh-btn-primary,
@@ -1261,17 +1249,11 @@ const totalQuestions =
 
   @media (max-width: 430px) and (max-height: 680px) {
     .gh-stage {
-      padding-block: 8px;
+      padding-block-end: 8px;
     }
 
     .gh-title {
       font-size: 24px;
-      margin-bottom: 8px;
-    }
-
-    .gh-desc {
-      font-size: 12.5px;
-      margin-bottom: 12px;
     }
 
     .gh-tile {

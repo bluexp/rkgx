@@ -31,7 +31,7 @@
 | 层级 | 实现 |
 | --- | --- |
 | 页面与交互 | Astro 5 在服务端渲染页面，Preact 驱动答题、搜索等交互组件，使用 TypeScript 开发。 |
-| 接口 | Hono 提供网页与微信小程序 API，Zod 校验请求参数。 |
+| 接口 | 网页与正式版微信小程序共用部署在网站上的 Hono HTTPS API。Zod 校验请求参数。 |
 | 数据 | Cloudflare D1 分库存放学习内容、用户记录和论文专家版本。Drizzle 描述表结构，SQL 迁移维护数据库，FTS5 提供全文检索。 |
 | 运行与发布 | Cloudflare Workers 运行应用，Workers Static Assets 分发构建文件，Wrangler 管理发布。配置中另有 R2 媒体桶绑定。 |
 

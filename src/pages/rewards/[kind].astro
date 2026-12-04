@@ -1,0 +1,176 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import { GX_PUBLICATIONS } from "@/lib/gx-publication-options";
+import {
+  GxPublicationKindSchema, GxPublicationSchema, GxWithdrawalSchema,
+  listGxPublications, submitGxPublication, withdrawGxPublication,
+} from "@/lib/gx-publications";
+import { formatStudentNumber } from "@/lib/student-number";
+
+const kindParam = GxPublicationKindSchema.safeParse(Astro.params.kind);
+if (!kindParam.success) return new Response(null, { status: 404 });
+const kind = kindParam.data;
+const option = GX_PUBLICATIONS[kind];
+const path = `/rewards/${kind}/`;
+const user = Astro.locals.user;
+const db = Astro.locals.runtime.env.DB_USER;
+Astro.response.headers.set("Cache-Control", "private, no-store");
+
+let error = "";
+let gxBalance = user?.gxCoinsBalance ?? 0;
+let draft = { title: "", city: "", body: "", contactViaPartner: false, requestId: crypto.randomUUID() };
+if (Astro.request.method === "POST") {
+  if (!user) return Astro.redirect(`/login/?next=${encodeURIComponent(path)}`, 303);
+  if (Astro.request.headers.get("origin") !== Astro.url.origin) return new Response(null, { status: 403 });
+  const form = await Astro.request.formData().catch(() => null);
+  if (form?.get("accountId") !== user.id) return new Response("登录账号已变更，请重新打开发布页。", { status: 400 });
+  if (form.get("action") === "withdraw") {
+    const parsed = GxWithdrawalSchema.safeParse({ accountId: user.id, id: form.get("id") });
+    if (parsed.success && await withdrawGxPublication(db, user.id, parsed.data.id)) {
+      return Astro.redirect(path + "?withdrawn=1#my-publications", 303);
+    }
+    error = "发布记录已变更，请刷新查看。";
+  } else {
+    draft = {
+      title: String(form.get("title") || ""),
+      city: String(form.get("city") || ""),
+      body: String(form.get("body") || ""),
+      contactViaPartner: form.has("contactViaPartner"),
+      requestId: String(form.get("requestId") || crypto.randomUUID()),
+    };
+    const parsed = GxPublicationSchema.safeParse({ ...draft, kind, accountId: user.id });
+    if (parsed.success) {
+      const result = await submitGxPublication(db, user.id, parsed.data);
+      if (result.ok) return Astro.redirect(path + "?submitted=1#my-publications", 303);
+      Astro.response.status = 409;
+      gxBalance = result.gxBalance;
+      error = result.error;
+    } else {
+      error = parsed.error.issues[0]?.message || "请核对发布内容。";
+    }
+  }
+  if (Astro.response.status === 200) Astro.response.status = 400;
+}
+
+const { directory, own } = user ? await listGxPublications(db, user.id, kind) : { directory: [], own: [] };
+const gxShortfall = Math.max(0, Number((option.cost - gxBalance).toFixed(1)));
+const hasPending = own.some(item => item.status === "pending");
+const statusText = { pending: "待审核", published: "已发布", rejected: "未通过", withdrawn: "已撤下" };
+---
+
+<BaseLayout title={option.label} activeNav="rewards" wrapMobileHeader>
+  <section class="wrap publication">
+    <a class="back" href="/rewards/">返回 GX 币商城</a>
+    <h1>{option.label}</h1>
+    <p>{option.summary}</p>
+
+    <section aria-labelledby="submit-heading">
+      <h2 id="submit-heading">{option.action}</h2>
+      <p>提交需有 <strong class="cost tabular">{option.cost} GX</strong>，审核通过并发布时扣除。</p>
+      {user && (
+        <p class="tabular">
+          可用余额 {gxBalance} GX
+          {gxShortfall > 0 && !hasPending && (
+            <> · {error ? "" : `提交还差 ${gxShortfall} GX · `}<a class="back" href="/rewards/#exchange-heading">去兑换 GX</a></>
+          )}
+        </p>
+      )}
+      {error && <p role="alert" class="error">{error}</p>}
+      {!user ? (
+        <a class="btn btn-primary btn-sm" href={`/login/?next=${encodeURIComponent(path)}`}>登录后查看或发布</a>
+      ) : hasPending ? (
+        <p>你已有一条待审核的发布。<a class="back" href="#my-publications">查看审核状态</a></p>
+      ) : (
+        <form method="post" action={path} class="entry-form">
+          <input type="hidden" name="accountId" value={user.id} />
+          <input type="hidden" name="requestId" value={draft.requestId} />
+          <label>{kind === "career" ? "目标岗位" : "档案标题"}
+            <input name="title" required minlength="2" maxlength="60" value={draft.title}
+              placeholder={kind === "career" ? "例如 IT 项目经理" : "例如 想认识同城的项目管理同行"} />
+          </label>
+          <label>城市
+            <input name="city" required minlength="2" maxlength="30" value={draft.city} placeholder="例如 杭州" />
+          </label>
+          <label>{kind === "career" ? "项目经验与求职意向" : "自我介绍"}
+            <textarea name="body" rows="4" required minlength="10" maxlength="600"
+              placeholder={kind === "career" ? "描述你负责过的项目和想找的工作。" : "介绍你的行业、兴趣和想认识的学伴。"}>{draft.body}</textarea>
+          </label>
+          <label class="option">
+            <input type="checkbox" name="contactViaPartner" checked={draft.contactViaPartner} />
+            在学号可被搜索时，允许学伴通过学号联系我
+          </label>
+          <button class="btn btn-primary btn-sm" type="submit" disabled={gxShortfall > 0}>提交审核</button>
+        </form>
+      )}
+    </section>
+
+    {user && (
+      <>
+        <section id="my-publications" aria-labelledby="own-heading">
+          <h2 id="own-heading">我的发布</h2>
+          {Astro.url.searchParams.has("submitted") && <p role="status">已提交审核。</p>}
+          {Astro.url.searchParams.has("withdrawn") && <p role="status">已撤下发布。</p>}
+          {own.length === 0 && <p>暂无发布记录。</p>}
+          {own.map((item) => (
+            <div class="entry">
+              <div>
+                <strong>{item.title}</strong>
+                <p>{statusText[item.status]} · {item.gx_cost} GX</p>
+                {item.review_note && <p>{item.review_note}</p>}
+              </div>
+              {["pending", "published"].includes(item.status) && (
+                <form method="post" action={path}>
+                  <input type="hidden" name="accountId" value={user.id} />
+                  <input type="hidden" name="id" value={item.id} />
+                  <button class="btn btn-secondary btn-sm" type="submit" name="action" value="withdraw">
+                    {item.status === "pending" ? "撤回" : "下架"}
+                  </button>
+                </form>
+              )}
+            </div>
+          ))}
+        </section>
+        <section aria-labelledby="directory-heading">
+          <h2 id="directory-heading">近期发布</h2>
+          {directory.length === 0 && <p>暂无已发布内容。</p>}
+          {directory.map((item) => (
+            <article class="entry entry-directory">
+              <h3>{item.title}</h3>
+              <p>{item.city}</p>
+              <p class="entry-body">{item.body}</p>
+              {item.student_number !== null && (
+                <a class="back" href={`/me/partners/?number=${formatStudentNumber(item.student_number)}`}>通过学号联系</a>
+              )}
+            </article>
+          ))}
+        </section>
+      </>
+    )}
+  </section>
+</BaseLayout>
+
+<style>
+  .publication { max-width: 720px; padding-block: 28px 54px; }
+  .back { color: var(--brand); font-weight: 600; }
+  h1 { margin: 14px 0 8px; font-size: clamp(28px, 5vw, 38px); font-weight: 800; }
+  h1::after { content: ""; display: block; margin-top: 10px; width: 28px; height: 2px; background: var(--brand); }
+  section { margin-top: 28px; padding-top: 15px; border-top: 1px solid var(--border-hairline); }
+  h2 { margin: 0; font-size: 18px; }
+  h3 { margin: 0; font-size: 16px; }
+  p { margin: 6px 0 10px; color: var(--ink-secondary); font-size: 14px; }
+  .cost { color: var(--accent-amber); }
+  .error { color: var(--err); }
+  .entry-form { display: grid; gap: 12px; }
+  .entry-form label { display: grid; gap: 4px; font-size: 14px; }
+  .entry-form input:not([type=checkbox]), .entry-form textarea {
+    width: 100%; padding: 9px; border: 1px solid var(--border-hairline);
+    font: inherit; background: transparent; color: var(--ink-primary);
+  }
+  .entry-form .option { display: flex; align-items: center; gap: 7px; }
+  .entry-form .btn { justify-self: start; }
+  .entry { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--border-hairline); overflow-wrap: anywhere; }
+  .entry p { margin: 4px 0 0; }
+  .entry-directory { display: block; }
+  .entry-body { white-space: pre-wrap; }
+  .entry-directory .back { display: inline-block; margin-top: 8px; font-size: 14px; }
+</style>

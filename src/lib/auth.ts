@@ -281,6 +281,11 @@ export async function getSessionUser(
 
 const DEFAULT_PLACEHOLDER_NAMES = new Set([
   "",
+  "微信备考学伴",
+  "公众号备考学伴",
+  "备考学伴",
+  "微信学伴",
+  // Older login clients can still send these placeholder names.
   "微信备考学员",
   "公众号备考学员",
   "备考学员",
@@ -357,7 +362,7 @@ export async function upsertWeChatUserAndCreateSession(
       .prepare(
         `UPDATE users
          SET wechat_unionid = COALESCE(wechat_unionid, ?),
-             avatar_url = CASE WHEN ? <> '' THEN ? ELSE avatar_url END,
+             avatar_url = CASE WHEN ? <> '' AND avatar_url NOT LIKE '/media/avatars/%' THEN ? ELSE avatar_url END,
              updated_at = ?
          WHERE id = ?`
       )

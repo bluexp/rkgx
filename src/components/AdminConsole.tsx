@@ -1,5 +1,8 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { formatStudentNumber, parseStudentNumber } from "@/lib/student-number";
 import { formatBeijingTime, isWithinUtcHours, parseUtcMillis } from "@/lib/time";
+import type { MemberReferral } from "@/lib/member-referrals";
+import AdminMemberActivity from "./AdminMemberActivity";
 
 const registrationSourceLabels = {
   mp_code: "公众号",
@@ -10,10 +13,14 @@ const registrationSourceLabels = {
   unknown: "来源不明",
 };
 type RegistrationSource = keyof typeof registrationSourceLabels;
+type OverviewSection = "users" | "activity" | "gx" | "rewards" | "orders" | "stats";
+type DataPanel = OverviewSection | "docs" | "tickets";
+type LoadStatus = "loading" | "ready" | "error";
 
 interface AdminUser {
   id: string;
   nickname: string;
+  student_number?: number | null;
   role: string;
   target_exam: string;
   points_balance: number;
@@ -51,6 +58,7 @@ interface RecentActivity {
 
 interface UserActivityDetail {
   user: AdminUser & { daily_goal?: number; updated_at?: string };
+  referral: MemberReferral | null;
   identities: { provider: string; last_login_at: string; created_at: string }[];
   credential: { login_id: string; created_at: string } | null;
   ledger: {
@@ -180,6 +188,19 @@ interface AdminSiteMessage {
 
 type MessageScope = "all" | "broadcast" | "direct";
 
+interface AdminMessageQuery {
+  scope: MessageScope;
+  page: number;
+  pageSize: number;
+}
+
+interface AdminMessagePage {
+  messages: AdminSiteMessage[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
 interface AdminTicketSummary {
   id: string;
   ticket_no: string;
@@ -207,7 +228,7 @@ interface AdminTicketReply {
 const TKT_CAT_LABEL: Record<string, string> = {
   question: "题目疑问",
   content: "内容勘误",
-  account: "账号积分",
+  account: "账号学分",
   suggestion: "功能建议",
   other: "其他",
 };
@@ -224,10 +245,12 @@ const ACTIVITY_META: Record<string, { label: string; cls: string }> = {
   review_pass: { label: "错题复测", cls: "badge-ok" },
   case_draft: { label: "案例草稿", cls: "badge-amber" },
   daily_goal: { label: "日目标达成", cls: "badge-ok" },
+  partner_like: { label: "学习搭子点赞", cls: "badge-ok" },
+  partner_details: { label: "查看学伴详情", cls: "badge-err" },
   profile: { label: "完善资料", cls: "badge-ok" },
   errata: { label: "提交勘误", cls: "badge-muted" },
-  redeem: { label: "积分兑换", cls: "badge-err" },
-  refund: { label: "退还积分", cls: "badge-muted" },
+  redeem: { label: "学分兑换", cls: "badge-err" },
+  refund: { label: "退还学分", cls: "badge-muted" },
   admin: { label: "超管调分", cls: "badge-muted" },
   ticket: { label: "提交工单", cls: "badge-amber" },
 };
@@ -244,12 +267,14 @@ function PaginationBar({
   total,
   page,
   pageSize,
+  disabled = false,
   onPageChange,
   onPageSizeChange,
 }: {
   total: number;
   page: number;
   pageSize: number;
+  disabled?: boolean;
   onPageChange: (p: number) => void;
   onPageSizeChange: (size: number) => void;
 }) {
@@ -263,12 +288,14 @@ function PaginationBar({
   }
 
   return (
-    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding-top:12px;border-top:1px solid var(--border-hairline);font-size:12.5px;color:var(--ink-muted);">
+    <nav aria-label="列表分页" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding-top:12px;border-top:1px solid var(--border-hairline);font-size:12.5px;color:var(--ink-muted);">
       <div style="display:flex;align-items:center;gap:10px;">
         <span class="tabular">
           共 <strong style="color:var(--ink-primary);">{total}</strong> 条 · 第 {safePage} / {totalPages} 页
         </span>
         <select
+          aria-label="每页条数"
+          disabled={disabled}
           value={pageSize}
           onChange={(e) => onPageSizeChange(Number((e.target as HTMLSelectElement).value))}
           style="height:30px;padding:0 8px;border-radius:6px;border:1px solid var(--border-strong);background:var(--bg-canvas);font-size:12px;color:var(--ink-secondary);"
@@ -279,11 +306,11 @@ function PaginationBar({
         </select>
       </div>
 
-      <div style="display:flex;align-items:center;gap:4px;">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;">
         <button
           type="button"
           class="btn btn-secondary btn-sm"
-          disabled={safePage <= 1}
+          disabled={disabled || safePage <= 1}
           onClick={() => onPageChange(1)}
         >
           首页
@@ -291,7 +318,7 @@ function PaginationBar({
         <button
           type="button"
           class="btn btn-secondary btn-sm"
-          disabled={safePage <= 1}
+          disabled={disabled || safePage <= 1}
           onClick={() => onPageChange(safePage - 1)}
         >
           上一页
@@ -302,6 +329,8 @@ function PaginationBar({
             type="button"
             class={`btn btn-sm ${p === safePage ? "btn-primary" : "btn-secondary"}`}
             style="min-width:32px;padding:0 8px;"
+            aria-current={p === safePage ? "page" : undefined}
+            disabled={disabled}
             onClick={() => onPageChange(p)}
           >
             {p}
@@ -310,7 +339,7 @@ function PaginationBar({
         <button
           type="button"
           class="btn btn-secondary btn-sm"
-          disabled={safePage >= totalPages}
+          disabled={disabled || safePage >= totalPages}
           onClick={() => onPageChange(safePage + 1)}
         >
           下一页
@@ -318,19 +347,23 @@ function PaginationBar({
         <button
           type="button"
           class="btn btn-secondary btn-sm"
-          disabled={safePage >= totalPages}
+          disabled={disabled || safePage >= totalPages}
           onClick={() => onPageChange(totalPages)}
         >
           末页
         </button>
       </div>
-    </div>
+    </nav>
   );
 }
 
 export default function AdminConsole() {
-  const [tab, setTab] = useState<"users" | "activity" | "gx" | "inbox" | "rewards" | "orders" | "docs">("users");
+  const [tab, setTab] = useState<"users" | "activity" | "analytics" | "gx" | "inbox" | "rewards" | "orders" | "docs">("users");
   const [toast, setToast] = useState("");
+  const [panelStatus, setPanelStatus] = useState<Partial<Record<DataPanel, LoadStatus>>>({});
+  const pendingRequests = useRef<Partial<Record<DataPanel, AbortController>>>({});
+  const nextStatsRequest = useRef(0);
+  const appliedStatsRequest = useRef(0);
   const [stats, setStats] = useState({
     learner_count: 0,
     today_new_users: 0,
@@ -384,6 +417,12 @@ export default function AdminConsole() {
 
   // User search / filter / sort / pagination & activity detail modal
   const [userQuery, setUserQuery] = useState("");
+  const [studentNumberLookup, setStudentNumberLookup] = useState<{ number: number; user: AdminUser | null; failed?: boolean } | null>(null);
+  const normalizedUserQuery = userQuery.trim().toLowerCase();
+  const searchedStudentNumber = parseStudentNumber(normalizedUserQuery);
+  const lookupStudentNumber = searchedStudentNumber !== null && !users.some((u) => u.student_number === searchedStudentNumber)
+    ? searchedStudentNumber : null;
+  const matchingLookup = studentNumberLookup?.number === lookupStudentNumber ? studentNumberLookup : null;
   const [userFilter, setUserFilter] = useState<"all" | "learners" | "active_24h" | "studied" | "suspended">("all");
   const [userSourceFilter, setUserSourceFilter] = useState<"all" | RegistrationSource>("all");
   const [userSort, setUserSort] = useState<"active" | "newest" | "attempts" | "points">("active");
@@ -471,11 +510,13 @@ export default function AdminConsole() {
   const [pointReason, setPointReason] = useState("");
 
   // Site messages & support tickets state
-  const [siteMessages, setSiteMessages] = useState<AdminSiteMessage[] | null>(null);
-  const [messageScope, setMessageScope] = useState<MessageScope>("all");
-  const [messageRefresh, setMessageRefresh] = useState(0);
+  const [messageQuery, setMessageQuery] = useState<AdminMessageQuery>({ scope: "all", page: 1, pageSize: 15 });
+  const [messageResult, setMessageResult] = useState<{ query: AdminMessageQuery; data: AdminMessagePage } | null>(null);
   const [messagesLoading, setMessagesLoading] = useState(false);
   const [messagesError, setMessagesError] = useState(false);
+  const messageList = messageResult?.query.scope === messageQuery.scope && messageResult.query.pageSize === messageQuery.pageSize
+    ? messageResult.data : null;
+  const siteMessages = messageList?.messages;
   const messageTotals = siteMessages?.reduce((totals, message) => ({
     read: totals.read + message.read_count,
     recent: totals.recent + message.read_count_24h,
@@ -502,27 +543,55 @@ export default function AdminConsole() {
     setTimeout(() => setToast(""), 3200);
   }
 
-  async function loadOverview() {
-    const res = await fetch("/api/v1/admin/overview");
-    if (!res.ok) return;
-    const data = (await res.json()) as {
+  async function loadPanel<T>(panel: DataPanel, url: string, apply: (data: T) => void) {
+    pendingRequests.current[panel]?.abort();
+    const controller = new AbortController();
+    pendingRequests.current[panel] = controller;
+    const wasReady = panelStatus[panel] === "ready";
+    if (!wasReady) setPanelStatus((current) => ({ ...current, [panel]: "loading" }));
+    try {
+      const res = await fetch(url, { signal: controller.signal });
+      if (!res.ok) throw new Error("Admin data request failed");
+      const data = (await res.json()) as T;
+      if (controller.signal.aborted) return;
+      apply(data);
+      setPanelStatus((current) => ({ ...current, [panel]: "ready" }));
+    } catch {
+      if (controller.signal.aborted) return;
+      if (wasReady) showToast("刷新失败，请稍后重试。");
+      else setPanelStatus((current) => ({ ...current, [panel]: "error" }));
+    } finally {
+      if (pendingRequests.current[panel] === controller) delete pendingRequests.current[panel];
+    }
+  }
+
+  function loadOverview(section: OverviewSection, refreshStats = false) {
+    const params = new URLSearchParams({ section });
+    if (refreshStats) params.set("stats", "1");
+    const request = refreshStats || section === "stats" || section === "users" ? ++nextStatsRequest.current : 0;
+    return loadPanel<Partial<{
       stats: typeof stats;
       users: AdminUser[];
-      recent_activities?: RecentActivity[];
+      recent_activities: RecentActivity[];
       rewards: AdminReward[];
       redemptions: AdminRedemption[];
       errata: ErrataItem[];
-      gx_settlements?: typeof gxSettlements;
-      gx_ledger?: typeof gxLedger;
-    };
-    setStats((prev) => ({ ...prev, ...(data.stats || {}) }));
-    setUsers(data.users || []);
-    setRecentActivities(data.recent_activities || []);
-    setRewards(data.rewards || []);
-    setRedemptions(data.redemptions || []);
-    setErrata(data.errata || []);
-    setGxSettlements(data.gx_settlements || []);
-    setGxLedger(data.gx_ledger || []);
+      gx_settlements: typeof gxSettlements;
+      gx_ledger: typeof gxLedger;
+    }>>(section, `/api/v1/admin/overview?${params}`, (data) => {
+      if (data.stats && request > appliedStatsRequest.current) {
+        appliedStatsRequest.current = request;
+        setStats(data.stats);
+        setPanelStatus((current) => ({ ...current, stats: "ready" }));
+      }
+      if (data.users) setUsers(data.users);
+      if (data.recent_activities) setRecentActivities(data.recent_activities);
+      if (data.rewards) setRewards(data.rewards);
+      if (data.redemptions) setRedemptions(data.redemptions);
+      if (data.errata) setErrata(data.errata);
+      if (data.gx_settlements) setGxSettlements(data.gx_settlements);
+      if (data.gx_ledger) setGxLedger(data.gx_ledger);
+    });
   }
 
   async function triggerGxSettlement(bizDate?: string) {
@@ -548,7 +617,7 @@ export default function AdminConsole() {
       showToast(
         `${data.bizDate} 结算完成：上榜 ${data.winnersCount ?? 0} 人，本次新发 ${data.newlyAwardedCount ?? 0} 枚 GX 币`
       );
-      loadOverview();
+      loadOverview("gx", true);
     } finally {
       setSettleBusy(false);
     }
@@ -570,7 +639,7 @@ export default function AdminConsole() {
     }
     showToast(`已调整 ${gxTarget.nickname} GX 币，当前余额 ${data.balance} 枚`);
     setGxTarget(null);
-    loadOverview();
+    loadOverview("users");
   }
 
   async function openUserActivity(userId: string) {
@@ -579,7 +648,7 @@ export default function AdminConsole() {
     try {
       const res = await fetch(`/api/v1/admin/users/${encodeURIComponent(userId)}/activity`);
       if (!res.ok) {
-        showToast("加载学员活动记录失败");
+        showToast("加载学伴活动记录失败");
         return;
       }
       const data = (await res.json()) as UserActivityDetail;
@@ -589,29 +658,51 @@ export default function AdminConsole() {
     }
   }
 
-  async function loadArticles(series = docSeries, q = docQuery) {
+  function loadArticles(series = docSeries, q = docQuery) {
     const qs = new URLSearchParams();
     if (series) qs.set("series", series);
     if (q.trim()) qs.set("q", q.trim());
-    const res = await fetch(`/api/v1/admin/articles?${qs.toString()}`);
-    if (!res.ok) return;
-    const data = (await res.json()) as { articles: AdminArticleSummary[] };
-    setArticles(data.articles || []);
+    return loadPanel<{ articles: AdminArticleSummary[] }>("docs", `/api/v1/admin/articles?${qs}`, (data) => {
+      setArticles(data.articles || []);
+    });
   }
 
-  async function loadTickets(status = ticketStatusFilter) {
+  function loadTickets(status = ticketStatusFilter) {
     const qs = status ? `?status=${encodeURIComponent(status)}` : "";
-    const res = await fetch(`/api/v1/admin/tickets${qs}`);
-    if (!res.ok) return;
-    const data = (await res.json()) as { tickets: AdminTicketSummary[] };
-    setAdminTickets(data.tickets || []);
+    return loadPanel<{ tickets: AdminTicketSummary[] }>("tickets", `/api/v1/admin/tickets${qs}`, (data) => {
+      setAdminTickets(data.tickets || []);
+    });
   }
 
   useEffect(() => {
-    loadOverview();
-    loadArticles("", "");
-    loadTickets("");
+    return () => Object.values(pendingRequests.current).forEach((controller) => controller.abort());
   }, []);
+
+  useEffect(() => {
+    if (tab === "docs") void loadArticles();
+    else if (tab === "inbox") void loadTickets();
+    else if (tab !== "analytics") void loadOverview(tab);
+  }, [tab]);
+
+  useEffect(() => {
+    if (tab !== "users" || lookupStudentNumber === null) return;
+    const number = lookupStudentNumber;
+    const controller = new AbortController();
+
+    async function lookup() {
+      try {
+        const res = await fetch(`/api/v1/admin/users/by-student-number/${formatStudentNumber(number)}`, { signal: controller.signal });
+        if (!res.ok) throw new Error("无法查询学号");
+        const { user } = (await res.json()) as { user: AdminUser | null };
+        if (!controller.signal.aborted) setStudentNumberLookup({ number, user });
+      } catch {
+        if (!controller.signal.aborted) setStudentNumberLookup({ number, user: null, failed: true });
+      }
+    }
+
+    void lookup();
+    return () => controller.abort();
+  }, [tab, lookupStudentNumber, users]);
 
   useEffect(() => {
     if (tab !== "inbox") return;
@@ -621,10 +712,15 @@ export default function AdminConsole() {
 
     async function loadMessages() {
       try {
-        const res = await fetch(`/api/v1/admin/messages?scope=${messageScope}`, { signal: controller.signal });
+        const params = new URLSearchParams({
+          scope: messageQuery.scope,
+          page: String(messageQuery.page),
+          pageSize: String(messageQuery.pageSize),
+        });
+        const res = await fetch(`/api/v1/admin/messages?${params}`, { signal: controller.signal });
         if (!res.ok) throw new Error("无法加载站内信统计");
-        const data = (await res.json()) as { messages: AdminSiteMessage[] };
-        if (!controller.signal.aborted) setSiteMessages(data.messages);
+        const data = (await res.json()) as AdminMessagePage;
+        if (!controller.signal.aborted) setMessageResult({ query: messageQuery, data });
       } catch {
         if (!controller.signal.aborted) setMessagesError(true);
       } finally {
@@ -634,7 +730,14 @@ export default function AdminConsole() {
 
     void loadMessages();
     return () => controller.abort();
-  }, [tab, messageScope, messageRefresh]);
+  }, [tab, messageQuery]);
+
+  function refreshMessages(firstPage = false) {
+    setMessageQuery((query) => {
+      const currentPage = messageResult?.query === query ? messageResult.data.page : query.page;
+      return { ...query, page: firstPage ? 1 : currentPage };
+    });
+  }
 
   async function saveSiteMessage(e: Event) {
     e.preventDefault();
@@ -660,7 +763,7 @@ export default function AdminConsole() {
     }
     showToast(editingMsg.recipientUserId ? "专属站内信已发送" : "全站站内信已统一发出");
     setEditingMsg(null);
-    setMessageRefresh((revision) => revision + 1);
+    refreshMessages(!editingMsg.id);
   }
 
   async function deleteSiteMessage(id: string, title: string) {
@@ -668,11 +771,11 @@ export default function AdminConsole() {
     const res = await fetch(`/api/v1/admin/messages/${encodeURIComponent(id)}`, { method: "DELETE" });
     if (res.ok) {
       showToast("站内信已撤回删除");
-      setMessageRefresh((revision) => revision + 1);
+      refreshMessages();
     }
   }
 
-  async function openAdminTicket(t: AdminTicketSummary) {
+  async function openAdminTicket(t: AdminTicketSummary, refreshUnread = true) {
     const res = await fetch(`/api/v1/tickets/${encodeURIComponent(t.id)}?viewer=admin`);
     if (!res.ok) {
       showToast("加载工单详情失败");
@@ -682,9 +785,9 @@ export default function AdminConsole() {
     setActiveAdminTicket(data.ticket);
     setAdminTicketReplies(data.replies || []);
     setAdminReplyText("");
-    if (t.unread_by_admin === 1) {
+    if (refreshUnread && t.unread_by_admin === 1) {
       loadTickets();
-      loadOverview();
+      loadOverview("stats");
     }
   }
 
@@ -706,10 +809,10 @@ export default function AdminConsole() {
         showToast(data.error || "回复失败");
         return;
       }
-      showToast(closeTicket ? "已回复学员并完结工单" : "已发送超管回复，学员将收到提醒");
-      await openAdminTicket(activeAdminTicket);
+      showToast(closeTicket ? "已回复学伴并完结工单" : "已发送超管回复，学伴将收到提醒");
+      await openAdminTicket(activeAdminTicket, false);
       loadTickets();
-      loadOverview();
+      loadOverview("stats");
     } finally {
       setAdminReplyBusy(false);
     }
@@ -723,7 +826,7 @@ export default function AdminConsole() {
         setActiveAdminTicket({ ...activeAdminTicket, status: "closed" });
       }
       loadTickets();
-      loadOverview();
+      loadOverview("stats");
     }
   }
 
@@ -794,7 +897,7 @@ export default function AdminConsole() {
       return;
     }
     showToast("人员角色已更新");
-    loadOverview();
+    loadOverview("users");
   }
 
   async function releaseSuspension(user: AdminUser) {
@@ -823,7 +926,7 @@ export default function AdminConsole() {
         ));
         showToast(`已解除「${user.nickname}」的停用`);
       }
-      await loadOverview().catch(() => {});
+      await loadOverview("users");
     } catch {
       showToast("无法确认解封结果，请刷新查看");
     } finally {
@@ -844,10 +947,10 @@ export default function AdminConsole() {
       showToast(data.error || "调分失败");
       return;
     }
-    showToast(`调分成功，当前积分结余 ${data.balance}`);
+    showToast(`调分成功，当前学分结余 ${data.balance}`);
     setPointTarget(null);
     setPointReason("");
-    loadOverview();
+    loadOverview("users");
   }
 
   async function saveReward(e: Event) {
@@ -865,7 +968,7 @@ export default function AdminConsole() {
     }
     showToast("礼品配置已更新");
     setEditingReward(null);
-    loadOverview();
+    loadOverview("rewards");
   }
 
   async function handleOrder(id: string, status: "fulfilled" | "cancelled") {
@@ -880,8 +983,8 @@ export default function AdminConsole() {
       showToast(data.error || "操作失败");
       return;
     }
-    showToast(status === "fulfilled" ? "已标记发放完成" : "已取消订单并退还学员积分");
-    loadOverview();
+    showToast(status === "fulfilled" ? "已标记发放完成" : "已取消订单并退还学伴学分");
+    loadOverview("orders", true);
   }
 
   async function handleErrata(id: string, status: "resolved" | "dismissed") {
@@ -892,11 +995,22 @@ export default function AdminConsole() {
     });
     if (res.ok) {
       showToast("勘误状态已更新");
-      loadOverview();
+      loadOverview("orders", true);
     }
   }
 
-  const filteredUsers = users
+  function panelNotice(panel: DataPanel, retry: () => void) {
+    return (
+      <div role="status" style="padding:12px 0;color:var(--ink-muted);font-size:13px;">
+        {panelStatus[panel] === "error" ? (
+          <>加载失败。 <button type="button" class="btn btn-secondary btn-sm" onClick={retry}>重试</button></>
+        ) : "正在加载…"}
+      </div>
+    );
+  }
+
+  const searchableUsers = matchingLookup?.user ? [...users, matchingLookup.user] : users;
+  const filteredUsers = searchableUsers
     .filter((u) => {
       if (userSourceFilter !== "all" && (u.registration_source ?? "unknown") !== userSourceFilter) return false;
       if (userFilter === "learners" && u.role !== "learner") return false;
@@ -911,10 +1025,9 @@ export default function AdminConsole() {
       ) {
         return false;
       }
-      if (userQuery.trim()) {
-        const q = userQuery.trim().toLowerCase();
+      if (normalizedUserQuery && (searchedStudentNumber === null || u.student_number !== searchedStudentNumber)) {
         const hay = `${u.nickname} ${u.id} ${u.login_id || ""} ${u.target_exam || ""}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+        if (!hay.includes(normalizedUserQuery)) return false;
       }
       return true;
     })
@@ -947,6 +1060,8 @@ export default function AdminConsole() {
     (safeActivityPage - 1) * activityPageSize,
     safeActivityPage * activityPageSize
   );
+  const statsReady = panelStatus.stats === "ready";
+  const panel = tab === "activity" || tab === "gx" || tab === "rewards" || tab === "orders" ? tab : null;
 
   return (
     <div style="display:grid;gap:20px;">
@@ -959,35 +1074,35 @@ export default function AdminConsole() {
       )}
 
       {/* KPI Strip — Focused on Registered Learners & On-Site Activity */}
-      <div class="grid-4">
+      <div class="grid-4" aria-busy={!statsReady && panelStatus.users !== "error" && panelStatus.stats !== "error"}>
         <div class="card">
-          <div style="font-size:12.5px;color:var(--ink-muted);">注册学员数</div>
+          <div style="font-size:12.5px;color:var(--ink-muted);">已登录学伴数</div>
           <div class="tabular" style="font-size:28px;font-weight:700;margin-top:4px;">
-            {stats.learner_count}
+            {statsReady ? stats.learner_count : "—"}
           </div>
           <div style="font-size:12px;color:var(--ink-muted);margin-top:4px;">
-            24h 新增 <strong style="color:var(--brand);">+{stats.today_new_users ?? 0}</strong> · 近7日 +{stats.week_new_users ?? 0}
+            24h 新增 <strong style="color:var(--brand);">{statsReady ? `+${stats.today_new_users}` : "—"}</strong> · 近7日 {statsReady ? `+${stats.week_new_users}` : "—"}
           </div>
         </div>
         <div class="card">
-          <div style="font-size:12.5px;color:var(--ink-muted);">24h / 近7日活跃人数</div>
+          <div style="font-size:12.5px;color:var(--ink-muted);">24h / 近7日站内活跃人数</div>
           <div class="tabular" style="font-size:28px;font-weight:700;margin-top:4px;color:var(--brand);">
-            {stats.active_today ?? 0} <span style="font-size:16px;color:var(--ink-muted);font-weight:500;">/ {stats.active_7d ?? 0}</span>
+            {statsReady ? stats.active_today : "—"} <span style="font-size:16px;color:var(--ink-muted);font-weight:500;">/ {statsReady ? stats.active_7d : "—"}</span>
           </div>
         </div>
         <div class="card">
           <div style="font-size:12.5px;color:var(--ink-muted);">全站阅读 / 作答</div>
           <div class="tabular" style="font-size:28px;font-weight:700;margin-top:4px;color:var(--accent-amber);">
-            {stats.total_article_views ?? 0} <span style="font-size:16px;color:var(--ink-muted);font-weight:500;">/ {stats.total_attempts}</span>
+            {statsReady ? stats.total_article_views : "—"} <span style="font-size:16px;color:var(--ink-muted);font-weight:500;">/ {statsReady ? stats.total_attempts : "—"}</span>
           </div>
           <div style="font-size:12px;color:var(--ink-muted);margin-top:4px;">
-            24h 阅读 {stats.today_article_views ?? 0} · 作答 {stats.today_attempts ?? 0} · 完读 {stats.total_reads ?? 0}
+            24h 阅读 {statsReady ? stats.today_article_views : "—"} · 作答 {statsReady ? stats.today_attempts : "—"} · 完读 {statsReady ? stats.total_reads : "—"}
           </div>
         </div>
         <div class="card">
           <div style="font-size:12.5px;color:var(--ink-muted);">待处理工单 / 待核销 / 勘误</div>
           <div class="tabular" style="font-size:28px;font-weight:700;margin-top:4px;color:var(--err);">
-            {stats.open_tickets ?? 0} / {stats.pending_redemptions} / {stats.open_errata}
+            {statsReady ? `${stats.open_tickets} / ${stats.pending_redemptions} / ${stats.open_errata}` : "— / — / —"}
           </div>
         </div>
       </div>
@@ -1000,12 +1115,13 @@ export default function AdminConsole() {
       >
         {(
           [
-            { key: "users", label: "注册人员", count: users.length },
-            { key: "activity", label: "站内活动", count: recentActivities.length },
-            { key: "gx", label: "GX 币治理", count: stats.total_gx_coins_issued ?? 0 },
-            { key: "inbox", label: "站内信与工单", count: stats.open_tickets ?? 0 },
-            { key: "rewards", label: "商城商品配置", count: rewards.length },
-            { key: "orders", label: "兑换核销与勘误", count: stats.pending_redemptions },
+            { key: "users", label: "注册人员", count: panelStatus.users === "ready" ? users.length : null },
+            { key: "activity", label: "站内活动", count: panelStatus.activity === "ready" ? recentActivities.length : null },
+            { key: "analytics", label: "数据分析", count: null },
+            { key: "gx", label: "GX 币治理", count: statsReady ? stats.total_gx_coins_issued : null },
+            { key: "inbox", label: "站内信与工单", count: statsReady ? stats.open_tickets : null },
+            { key: "rewards", label: "商城商品配置", count: panelStatus.rewards === "ready" ? rewards.length : null },
+            { key: "orders", label: "兑换核销与勘误", count: statsReady ? stats.pending_redemptions : null },
             { key: "docs", label: "文档管理", count: null },
           ] as const
         ).map((item) => {
@@ -1015,6 +1131,8 @@ export default function AdminConsole() {
               key={item.key}
               type="button"
               role="tab"
+              id={item.key === "analytics" ? "admin-analytics-tab" : undefined}
+              aria-controls={item.key === "analytics" && active ? "admin-analytics-panel" : undefined}
               aria-selected={active}
               onClick={() => setTab(item.key)}
               style={`position:relative;border:0;background:transparent;padding:10px 14px 11px;font-size:14px;font-weight:${
@@ -1041,15 +1159,18 @@ export default function AdminConsole() {
         })}
       </div>
 
+      {tab === "analytics" && <AdminMemberActivity />}
+      {panel && panelStatus[panel] !== "ready" && panelNotice(panel, () => loadOverview(panel))}
+
       {/* TAB: GX Coin Governance & Daily 01:00 Top-5 Settlement */}
-      {tab === "gx" && (
+      {tab === "gx" && panelStatus.gx === "ready" && (
         <div style="display:grid;gap:20px;">
           <div class="card" style="display:grid;gap:14px;">
             <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">
               <div>
-                <h2 style="margin:0;font-size:17px;">GX 币自动发放（次日 01:00 前 5 名 +1 GX 币，当日积分需超 500）</h2>
+                <h2 style="margin:0;font-size:17px;">GX 币自动发放（次日 01:00 前 5 名 +1 GX 币，当日学分需超 500）</h2>
                 <div style="font-size:12.5px;color:var(--ink-muted);margin-top:3px;">
-                  次日凌晨 01:00（北京时间）自动结算前一日积分前 5 名（且当日积分 &gt; 500），幂等防重发并发送站内信通知；当前全站流通{" "}
+                  次日凌晨 01:00（北京时间）自动结算前一日学分前 5 名（且当日学分 &gt; 500），幂等防重发并发送站内信通知；当前全站流通{" "}
                   <strong>{stats.total_gx_coins_balance ?? 0}</strong> 枚 / 累计发放{" "}
                   <strong>{stats.total_gx_coins_issued ?? 0}</strong> 枚。
                 </div>
@@ -1116,7 +1237,7 @@ export default function AdminConsole() {
                   <thead>
                     <tr>
                       <th>时间</th>
-                      <th>学员</th>
+                      <th>学伴</th>
                       <th>说明</th>
                       <th>变动</th>
                       <th>结余</th>
@@ -1159,7 +1280,7 @@ export default function AdminConsole() {
               <div>
                 <h2 style="margin:0;font-size:17px;">超管统一站内信（全站群发 / 定向通知）</h2>
                 <div style="font-size:12.5px;color:var(--ink-muted);margin-top:2px;">
-                  发出后学员右上角信封图标会亮起未读角标，可置顶重要版本更新或备考通知
+                  发出后学伴右上角信封图标会亮起未读角标，可置顶重要版本更新或备考通知
                 </div>
               </div>
               <button
@@ -1188,39 +1309,39 @@ export default function AdminConsole() {
                 <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
                   <select
                     aria-label="筛选站内信接收范围"
-                    value={messageScope}
+                    value={messageQuery.scope}
                     style="min-height:34px;padding-inline:8px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--bg-canvas);color:var(--ink-primary);font:inherit;font-size:13px;"
                     onChange={(event) => {
-                      setSiteMessages(null);
-                      setMessageScope(event.currentTarget.value as MessageScope);
+                      const scope = event.currentTarget.value as MessageScope;
+                      setMessageQuery((query) => ({ ...query, scope, page: 1 }));
                     }}
                   >
                     <option value="all">全部消息</option>
                     <option value="broadcast">全站群发</option>
                     <option value="direct">定向通知</option>
                   </select>
-                  <button type="button" class="btn btn-secondary btn-sm" disabled={messagesLoading} onClick={() => setMessageRefresh((revision) => revision + 1)}>
-                    {messagesLoading ? "刷新中…" : "刷新统计"}
+                  <button type="button" class="btn btn-secondary btn-sm" disabled={messagesLoading} onClick={() => refreshMessages()}>
+                    {messagesLoading ? "加载中…" : "刷新统计"}
                   </button>
                 </div>
               </div>
               <div aria-live="polite" style="display:grid;gap:6px;margin-top:8px;">
                 {messageTotals && (
                   <div class="tabular" style="display:flex;flex-wrap:wrap;gap:6px 24px;font-size:13px;color:var(--ink-secondary);">
-                    <span>当前列表累计已读 <strong>{messageTotals.read}</strong> 人次</span>
-                    <span>近 24 小时新增 <strong>{messageTotals.recent}</strong> 人次</span>
+                    <span>本页累计已读 <strong>{messageTotals.read}</strong> 人次</span>
+                    <span>本页近 24 小时新增 <strong>{messageTotals.recent}</strong> 人次</span>
                   </div>
                 )}
-                {messagesError && <p style="margin:0;color:var(--err);font-size:13px;">统计加载失败，请点击刷新统计。</p>}
+                {messagesError && <p style="margin:0;color:var(--err);font-size:13px;">站内信加载失败，请点击刷新统计重试。</p>}
               </div>
-              <p style="margin:6px 0 0;color:var(--ink-muted);font-size:12px;">每条消息按已读账号去重，包含手动标为已读。每次最多显示 100 条消息。</p>
+              <p style="margin:6px 0 0;color:var(--ink-muted);font-size:12px;">每条消息按已读账号去重，包含手动标为已读。</p>
             </section>
 
             {siteMessages?.length === 0 && (
               <p style="margin:0;color:var(--ink-muted);font-size:13px;">当前筛选下暂无站内信。</p>
             )}
             {siteMessages && siteMessages.length > 0 && (
-              <div class="table-scroll">
+              <div class="table-scroll" aria-busy={messagesLoading}>
                 <table class="data-table">
                   <thead>
                     <tr>
@@ -1300,15 +1421,27 @@ export default function AdminConsole() {
                 </table>
               </div>
             )}
+            {messageList && messageList.total > 0 && (
+              <PaginationBar
+                total={messageList.total}
+                page={messageList.page}
+                pageSize={messageList.pageSize}
+                disabled={messagesLoading}
+                onPageChange={(page) => {
+                  if (page !== messageList.page) setMessageQuery((query) => ({ ...query, page }));
+                }}
+                onPageSizeChange={(pageSize) => setMessageQuery((query) => ({ ...query, pageSize, page: 1 }))}
+              />
+            )}
           </div>
 
           {/* Sub-panel B: Learner Support Tickets */}
           <div class="card" style="display:grid;gap:14px;">
             <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;">
               <div>
-                <h2 style="margin:0;font-size:17px;">学员提交工单列表</h2>
+                <h2 style="margin:0;font-size:17px;">学伴提交工单列表</h2>
                 <div style="font-size:12.5px;color:var(--ink-muted);margin-top:2px;">
-                  点击「查看与回复」可阅读完整对话并一对一回复学员
+                  点击「查看与回复」可阅读完整对话并一对一回复学伴
                 </div>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -1335,9 +1468,9 @@ export default function AdminConsole() {
               </div>
             </div>
 
-            {adminTickets.length === 0 ? (
+            {panelStatus.tickets !== "ready" ? panelNotice("tickets", () => loadTickets()) : adminTickets.length === 0 ? (
               <div style="font-size:13.5px;color:var(--ink-muted);padding:12px 0;">
-                当前筛选条件下暂无学员提交的工单。
+                当前筛选条件下暂无学伴提交的工单。
               </div>
             ) : (
               <div class="table-scroll">
@@ -1345,7 +1478,7 @@ export default function AdminConsole() {
                   <thead>
                     <tr>
                       <th>工单号 / 状态</th>
-                      <th>提交学员</th>
+                      <th>提交学伴</th>
                       <th>类型</th>
                       <th>标题与关联定位</th>
                       <th>更新时间</th>
@@ -1373,7 +1506,7 @@ export default function AdminConsole() {
                           </div>
                         </td>
                         <td>
-                          <strong>{t.user_nickname || "学员"}</strong>
+                          <strong>{t.user_nickname || "学伴"}</strong>
                         </td>
                         <td>
                           <span class="badge badge-muted">{TKT_CAT_LABEL[t.category] || t.category}</span>
@@ -1488,7 +1621,7 @@ export default function AdminConsole() {
             </button>
           </div>
 
-          <div class="table-scroll">
+          {panelStatus.docs !== "ready" ? panelNotice("docs", () => loadArticles()) : <div class="table-scroll">
             <table class="data-table">
               <thead>
                 <tr>
@@ -1538,12 +1671,12 @@ export default function AdminConsole() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </div>}
         </div>
       )}
 
       {/* TAB: Site-wide Activity Feed (Paginated) */}
-      {tab === "activity" && (
+      {tab === "activity" && panelStatus.activity === "ready" && (
         <div class="card" style="display:grid;gap:14px;">
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;">
             <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
@@ -1554,7 +1687,7 @@ export default function AdminConsole() {
                   setActivityQuery((e.target as HTMLInputElement).value);
                   setActivityPage(1);
                 }}
-                placeholder="搜索学员昵称或活动内容"
+                placeholder="搜索学伴昵称或活动内容"
                 style="height:36px;padding:0 12px;min-width:200px;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg-canvas);"
               />
               {(
@@ -1582,7 +1715,7 @@ export default function AdminConsole() {
                 </button>
               ))}
             </div>
-            <button type="button" class="btn btn-secondary btn-sm" onClick={loadOverview}>
+            <button type="button" class="btn btn-secondary btn-sm" onClick={() => loadOverview("activity", true)}>
               刷新
             </button>
           </div>
@@ -1617,10 +1750,10 @@ export default function AdminConsole() {
                   <thead>
                     <tr>
                       <th>时间</th>
-                      <th>学员</th>
+                      <th>学伴</th>
                       <th>活动类型</th>
                       <th>活动详情</th>
-                      <th>积分变动</th>
+                      <th>学分变动</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1687,13 +1820,13 @@ export default function AdminConsole() {
                   setUserQuery((e.target as HTMLInputElement).value);
                   setUserPage(1);
                 }}
-                placeholder="搜索昵称、ID、绑定账号或考期"
+                placeholder="搜索昵称、学号、ID、绑定账号或考期"
                 style="height:36px;padding:0 12px;min-width:220px;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg-canvas);"
               />
               {(
                 [
                   ["all", "全部人员"],
-                  ["learners", "仅学员"],
+                  ["learners", "仅学伴"],
                   ["active_24h", "24h 活跃"],
                   ["studied", "有学习记录"],
                   ["suspended", "已停用"],
@@ -1739,14 +1872,17 @@ export default function AdminConsole() {
                 <option value="active">按最近活跃排序</option>
                 <option value="newest">按最新注册排序</option>
                 <option value="attempts">按作答题数排序</option>
-                <option value="points">按可用积分排序</option>
+                <option value="points">按可用学分排序</option>
               </select>
-              <button type="button" class="btn btn-secondary btn-sm" onClick={loadOverview}>
+              <button type="button" class="btn btn-secondary btn-sm" onClick={() => loadOverview("users")}>
                 刷新
               </button>
             </div>
           </div>
 
+          {matchingLookup?.failed && (
+            <p role="status" style="margin:0;color:var(--err);font-size:13px;">学号查询失败，请点击刷新重试。</p>
+          )}
           <div class="table-scroll">
             <table class="data-table">
               <thead>
@@ -1754,7 +1890,7 @@ export default function AdminConsole() {
                   <th>注册人员信息</th>
                   <th>注册 / 最近活跃</th>
                   <th>站内学习活动</th>
-                  <th>GX 币 / 积分</th>
+                  <th>GX 币 / 学分</th>
                   <th>角色</th>
                   <th>操作</th>
                 </tr>
@@ -1790,6 +1926,11 @@ export default function AdminConsole() {
                             <span class="badge badge-muted" style="font-size:11px;">{u.login_id}</span>
                           )}
                         </div>
+                        {u.student_number != null && (
+                          <div class="tabular" style="font-size:12px;color:var(--ink-secondary);margin-top:2px;">
+                            学号 {formatStudentNumber(u.student_number)}
+                          </div>
+                        )}
                         <div class="mono" style="font-size:11.5px;color:var(--ink-muted);margin-top:2px;">
                           {u.target_exam || "未设考期"}
                         </div>
@@ -1862,7 +2003,7 @@ export default function AdminConsole() {
                           onChange={(e) => changeUserRole(u.id, (e.target as HTMLSelectElement).value)}
                           style="height:30px;padding:0 8px;border-radius:6px;border:1px solid var(--border-strong);background:var(--bg-canvas);font-size:12px;"
                         >
-                          <option value="learner">学员</option>
+                          <option value="learner">学伴</option>
                           <option value="editor">编辑</option>
                           <option value="admin">超管</option>
                         </select>
@@ -1903,10 +2044,13 @@ export default function AdminConsole() {
                     </tr>
                   );
                 })}
-                {pagedUsers.length === 0 && (
+                {panelStatus.users !== "ready" && pagedUsers.length === 0 && (
+                  <tr><td colSpan={6} style="text-align:center;">{panelNotice("users", () => loadOverview("users"))}</td></tr>
+                )}
+                {panelStatus.users === "ready" && pagedUsers.length === 0 && (
                   <tr>
                     <td colSpan={6} style="text-align:center;color:var(--ink-muted);padding:20px;">
-                      当前筛选条件下暂无匹配人员。
+                      {lookupStudentNumber !== null && !matchingLookup ? "正在查询学号…" : "当前筛选条件下暂无匹配人员。"}
                     </td>
                   </tr>
                 )}
@@ -1928,10 +2072,10 @@ export default function AdminConsole() {
       )}
 
       {/* TAB 3: Rewards Catalog Management */}
-      {tab === "rewards" && (
+      {tab === "rewards" && panelStatus.rewards === "ready" && (
         <div class="card" style="display:grid;gap:14px;">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <h2 style="margin:0;font-size:17px;">积分商城礼品目录</h2>
+            <h2 style="margin:0;font-size:17px;">学分商城礼品目录</h2>
             <button
               type="button"
               class="btn btn-primary btn-sm"
@@ -1977,7 +2121,7 @@ export default function AdminConsole() {
                       ? `${r.gx_coins_cost ?? 1} GX 币`
                       : mode === "both"
                       ? `${r.gx_coins_cost ?? 1} GX + ${r.points_cost} 分`
-                      : `${r.points_cost} 积分`;
+                      : `${r.points_cost} 学分`;
                   return (
                     <tr key={r.id}>
                       <td>
@@ -2031,7 +2175,7 @@ export default function AdminConsole() {
       )}
 
       {/* TAB 4: Redemptions & Errata */}
-      {tab === "orders" && (
+      {tab === "orders" && panelStatus.orders === "ready" && (
         <div style="display:grid;gap:20px;">
           <div class="card">
             <h2 style="margin:0 0 12px;font-size:17px;">礼品兑换核销订单</h2>
@@ -2043,7 +2187,7 @@ export default function AdminConsole() {
                   <thead>
                     <tr>
                       <th>凭证码 / 礼品</th>
-                      <th>学员 / 联系微信</th>
+                      <th>学伴 / 联系微信</th>
                       <th>收件信息 / 备注</th>
                       <th>状态</th>
                       <th>操作</th>
@@ -2340,8 +2484,8 @@ export default function AdminConsole() {
                     style="width:100%;height:36px;padding:0 8px;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg-canvas);"
                   >
                     <option value="gx">GX 币购物（推荐）</option>
-                    <option value="points">纯积分兑换</option>
-                    <option value="both">GX 币 + 积分双币</option>
+                    <option value="points">纯学分兑换</option>
+                    <option value="both">GX 币 + 学分双币</option>
                   </select>
                 </div>
               </div>
@@ -2358,7 +2502,7 @@ export default function AdminConsole() {
                   />
                 </div>
                 <div>
-                  <label style="font-size:12px;color:var(--ink-muted);">所需积分（纯积分/双币时生效）</label>
+                  <label style="font-size:12px;color:var(--ink-muted);">所需学分（纯学分/双币时生效）</label>
                   <input
                     type="number"
                     min={1}
@@ -2453,9 +2597,9 @@ export default function AdminConsole() {
         <div class="modal-backdrop" onClick={(e) => e.target === e.currentTarget && setPointTarget(null)}>
           <div class="modal-box" style="max-width:420px;padding:24px;">
             <form onSubmit={submitPointAdjust} style="display:grid;gap:12px;">
-              <h3 class="serif" style="margin:0;">调整积分 · {pointTarget.nickname}</h3>
+              <h3 class="serif" style="margin:0;">调整学分 · {pointTarget.nickname}</h3>
               <div style="font-size:13px;color:var(--ink-muted);">
-                当前可用积分：<strong>{pointTarget.points_balance}</strong>（正数加分，负数扣分）
+                当前可用学分：<strong>{pointTarget.points_balance}</strong>（正数加分，负数扣分）
               </div>
               <input
                 type="number"
@@ -2470,7 +2614,7 @@ export default function AdminConsole() {
                 required
                 value={pointReason}
                 onInput={(e) => setPointReason((e.target as HTMLInputElement).value)}
-                placeholder="填写调分原因（会记入学员积分流水）"
+                placeholder="填写调分原因（会记入学伴学分流水）"
                 style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg-canvas);"
               />
               <div style="display:flex;justify-content:flex-end;gap:10px;">
@@ -2488,7 +2632,7 @@ export default function AdminConsole() {
           <div class="modal-box" style="max-width:600px;padding:24px;max-height:88vh;overflow-y:auto;">
             <form onSubmit={saveSiteMessage} style="display:grid;gap:12px;">
               <h3 class="serif" style="margin:0;">
-                {editingMsg.id ? "编辑站内信" : "发送站内信（统一群发 / 指定学员）"}
+                {editingMsg.id ? "编辑站内信" : "发送站内信（统一群发 / 指定学伴）"}
               </h3>
 
               <div class="grid-2">
@@ -2501,10 +2645,10 @@ export default function AdminConsole() {
                     }
                     style="width:100%;height:38px;padding:0 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg-canvas);"
                   >
-                    <option value="">全站全体学员统一群发</option>
+                    <option value="">全站全体学伴统一群发</option>
                     {users.map((u) => (
                       <option key={u.id} value={u.id}>
-                        指定学员：{u.nickname} ({u.id.slice(0, 10)})
+                        指定学伴：{u.nickname} ({u.id.slice(0, 10)})
                       </option>
                     ))}
                   </select>
@@ -2603,7 +2747,7 @@ export default function AdminConsole() {
                 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px;">
                   <span class="mono" style="font-size:12px;font-weight:700;">{activeAdminTicket.ticket_no}</span>
                   <span class="badge badge-muted">
-                    学员：{activeAdminTicket.user_nickname || activeAdminTicket.user_id}
+                    学伴：{activeAdminTicket.user_nickname || activeAdminTicket.user_id}
                   </span>
                   <span class="badge badge-muted">
                     {TKT_CAT_LABEL[activeAdminTicket.category] || activeAdminTicket.category}
@@ -2633,7 +2777,7 @@ export default function AdminConsole() {
                   >
                     <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:6px;">
                       <strong style={`color:${isAdmin ? "var(--brand)" : "var(--ink-primary)"};`}>
-                        {isAdmin ? `超管 (${r.sender_nickname || "管理员"})` : `学员 (${r.sender_nickname || "提问者"})`}
+                        {isAdmin ? `超管 (${r.sender_nickname || "管理员"})` : `学伴 (${r.sender_nickname || "提问者"})`}
                       </strong>
                       <span class="mono" style="color:var(--ink-muted);">
                         {fmtTime(r.created_at)}
@@ -2648,7 +2792,7 @@ export default function AdminConsole() {
             <div style="display:grid;gap:10px;margin-top:14px;">
               <textarea
                 rows={4}
-                placeholder="输入给该学员的工单回复内容…"
+                placeholder="输入给该学伴的工单回复内容…"
                 value={adminReplyText}
                 onInput={(e) => setAdminReplyText((e.target as HTMLTextAreaElement).value)}
                 style="width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg-canvas);"
@@ -2663,7 +2807,7 @@ export default function AdminConsole() {
                     直接完结工单
                   </button>
                 ) : (
-                  <span style="font-size:12.5px;color:var(--ink-muted);">该工单当前已完结（发送回复可重新通知学员）</span>
+                  <span style="font-size:12.5px;color:var(--ink-muted);">该工单当前已完结（发送回复可重新通知学伴）</span>
                 )}
                 <div style="display:flex;gap:8px;">
                   <button
@@ -2696,7 +2840,7 @@ export default function AdminConsole() {
         >
           <div class="modal-box" style="max-width:740px;padding:24px;max-height:88vh;overflow-y:auto;">
             {activityLoading && !activityDetail ? (
-              <div style="padding:36px;text-align:center;color:var(--ink-muted);">正在加载该学员的站内活动记录…</div>
+              <div style="padding:36px;text-align:center;color:var(--ink-muted);">正在加载该学伴的站内活动记录…</div>
             ) : (
               activityDetail && (
                 <div style="display:grid;gap:16px;">
@@ -2715,6 +2859,11 @@ export default function AdminConsole() {
                       <div class="mono" style="font-size:12px;color:var(--ink-muted);margin-top:4px;">
                         ID：{activityDetail.user.id} · 注册于 {fmtTime(activityDetail.user.created_at)} · 目标考期：{activityDetail.user.target_exam}
                       </div>
+                      <div style="font-size:13px;color:var(--ink-secondary);margin-top:6px;">
+                        推荐人：{activityDetail.referral?.referrer_name ?? (activityDetail.referral?.referred_at ? "已注销" : "尚未绑定")}
+                        {activityDetail.referral?.referrer_id && `（${activityDetail.referral.referrer_id}）`}
+                        {" · "}已推荐 {activityDetail.referral?.referral_count ?? 0} 人
+                      </div>
                     </div>
                     <button type="button" class="btn btn-ghost btn-sm" onClick={() => setActivityDetail(null)}>
                       关闭
@@ -2724,7 +2873,7 @@ export default function AdminConsole() {
                   {/* Summary metrics */}
                   <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;">
                     <div style="padding:10px 12px;border-radius:10px;background:var(--bg-subtle);">
-                      <div style="font-size:11.5px;color:var(--ink-muted);">可用 / 累计积分</div>
+                      <div style="font-size:11.5px;color:var(--ink-muted);">可用 / 累计学分</div>
                       <div class="tabular" style="font-size:17px;font-weight:700;color:var(--accent-amber);margin-top:2px;">
                         {activityDetail.user.points_balance} / {activityDetail.user.points_lifetime}
                       </div>
@@ -2756,7 +2905,7 @@ export default function AdminConsole() {
                       class={`pill-link ${activityModalTab === "ledger" ? "active" : ""}`}
                       onClick={() => setActivityModalTab("ledger")}
                     >
-                      学习与积分动态 ({activityDetail.ledger.length})
+                      学习与学分动态 ({activityDetail.ledger.length})
                     </button>
                     <button
                       type="button"
@@ -2809,7 +2958,7 @@ export default function AdminConsole() {
                   {activityModalTab === "ledger" && (
                     <div style="display:grid;gap:8px;">
                       {activityDetail.ledger.length === 0 ? (
-                        <div style="font-size:13px;color:var(--ink-muted);padding:12px 0;">暂无学习或积分动态。</div>
+                        <div style="font-size:13px;color:var(--ink-muted);padding:12px 0;">暂无学习或学分动态。</div>
                       ) : (
                         activityDetail.ledger.map((item) => {
                           const meta = ACTIVITY_META[item.event_type] || { label: item.event_type, cls: "badge-muted" };
@@ -2840,7 +2989,7 @@ export default function AdminConsole() {
                   {activityModalTab === "attempts" && (
                     <div class="table-scroll">
                       {activityDetail.attempts.length === 0 ? (
-                        <div style="font-size:13px;color:var(--ink-muted);padding:12px 0;">该学员暂未提交过作答。</div>
+                        <div style="font-size:13px;color:var(--ink-muted);padding:12px 0;">该学伴暂未提交过作答。</div>
                       ) : (
                         <table class="data-table">
                           <thead>

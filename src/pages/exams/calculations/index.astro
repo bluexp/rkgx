@@ -36,8 +36,8 @@ const topics = topicsRes.results || [];
 
     {isGuest && (
       <div class="guest-preview-bar">
-        <span>未登录仅可免费试看前 {EXAM_FREE_LIMIT} 个计算专题，其余专题已置灰，微信免费登录后即可全部解锁。</span>
-        <a href="/login/?next=/exams/calculations/" class="btn btn-primary btn-sm">免费登录解锁 →</a>
+        <span>访客可试读前 {EXAM_FREE_LIMIT} 个计算专题。微信登录后可查看全部专题。</span>
+        <a href="/login/?next=/exams/calculations/" class="btn btn-primary btn-sm">微信登录 →</a>
       </div>
     )}
 

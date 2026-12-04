@@ -23,7 +23,7 @@ const message = z.object({
 const tools = [
   {
     name: "search_essay_materials",
-    description: "用论文主题、年份、考期或批次检索公开题库。输入简短的题名或知识点，不传学员正文或个人资料。",
+    description: "用论文主题、年份、考期或批次检索公开题库。输入简短的题名或知识点，不传学伴正文或个人资料。",
     inputSchema: {
       type: "object",
       properties: {

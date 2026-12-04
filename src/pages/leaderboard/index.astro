@@ -1,6 +1,8 @@
 ---
+import MemberAvatar from "@/components/MemberAvatar.astro";
 import BaseLayout from "@/layouts/BaseLayout.astro";
 import LucideIcon from "@/components/LucideIcon.astro";
+import { LEARNER_LEADERBOARD_ORDER } from "@/lib/leaderboard";
 
 const dbUser = Astro.locals.runtime.env.DB_USER;
 const user = Astro.locals.user;
@@ -9,6 +11,7 @@ const isLoggedIn = Boolean(user);
 interface LeaderRow {
   id: string;
   nickname: string;
+  avatar_url: string;
   target_exam: string;
   points_lifetime: number;
   gx_coins_balance: number;
@@ -16,22 +19,32 @@ interface LeaderRow {
   checkin_streak: number;
   attempt_count: number;
   read_count: number;
+  completed_count: number;
 }
 
 const topRes = await dbUser
   .prepare(
-    `SELECT u.id, u.nickname, u.target_exam, u.points_lifetime,
+    `WITH leaders AS (
+       SELECT u.id, u.nickname, u.avatar_url, u.target_exam, u.points_lifetime,
+              u.gx_coins_balance, u.gx_coins_lifetime, u.checkin_streak, u.created_at
+       FROM users u
+       WHERE u.role = 'learner'
+       ORDER BY ${LEARNER_LEADERBOARD_ORDER}
+       LIMIT 20
+     )
+     SELECT u.id, u.nickname, u.avatar_url, u.target_exam, u.points_lifetime,
             u.gx_coins_balance, u.gx_coins_lifetime, u.checkin_streak,
             (SELECT count(*) FROM attempts a WHERE a.user_id = u.id) AS attempt_count,
-            (SELECT count(*) FROM point_ledger pl WHERE pl.user_id = u.id AND pl.event_type = 'read') AS read_count
-     FROM users u
-     WHERE u.role = 'learner'
-     ORDER BY u.points_lifetime DESC, u.gx_coins_lifetime DESC, u.checkin_streak DESC, u.created_at ASC
-     LIMIT 20`
+            (SELECT count(DISTINCT v.article_id) FROM article_view_logs v
+             WHERE v.user_id = u.id AND v.series IN ('study', 'notes')) AS read_count,
+            (SELECT count(*) FROM point_ledger pl WHERE pl.user_id = u.id AND pl.event_type = 'read') AS completed_count
+     FROM leaders u
+     ORDER BY ${LEARNER_LEADERBOARD_ORDER}`
   )
   .all<LeaderRow>();
 
 const leaders = topRes.results || [];
+const formatCount = new Intl.NumberFormat("zh-CN");
 
 function avatarColor(index: number) {
   const palette = ["#a14d1c", "#52606d", "#8c5319", "#115e3c", "#2b547e", "#5b4b8a", "#186f65"];
@@ -40,24 +53,26 @@ function avatarColor(index: number) {
 ---
 
 <BaseLayout
-  title="学习积分榜"
-  description="软考高项 rkgx.cc 学习积分排行榜 Top 20。"
+  title="学分榜"
+  description="软考高项 xxxtxmgls.com 学分排行榜 Top 20。"
   activeNav="leaderboard"
+  wrapMobileHeader
 >
   <section class="wrap lb-section">
     {leaders.length === 0 ? (
-      <div class="lb-empty">暂无上榜学员，完成首次签到或阅读即可上榜。</div>
+      <div class="lb-empty">暂无上榜学伴，完成首次签到或阅读即可上榜。</div>
     ) : (
       <div class="lb-table-wrap">
         <table class="lb-table">
           <thead>
             <tr>
-              <th style="width:68px;">排名</th>
-              <th>会员昵称</th>
-              {isLoggedIn && <th>学习记录</th>}
+              <th class="lb-rank-heading">排名</th>
+              <th>学伴昵称</th>
+              <th>阅读量</th>
+              <th>做题量</th>
               <th>连续打卡</th>
               {isLoggedIn && <th style="text-align:right;">GX 币</th>}
-              <th style="text-align:right;">累计积分</th>
+              <th style="text-align:right;">累计学分</th>
             </tr>
           </thead>
           <tbody>
@@ -80,9 +95,7 @@ function avatarColor(index: number) {
                   </td>
                   <td>
                     <div class="lb-user">
-                      <span class="lb-avatar" style={`background:${avatarColor(idx)};`}>
-                        {item.nickname.slice(0, 1).toUpperCase()}
-                      </span>
+                      <MemberAvatar url={item.avatar_url} nickname={item.nickname} size={28} color={avatarColor(idx)} />
                       <div class="lb-user-text">
                         <strong>{item.nickname}</strong>
                         {isMe && <span class="badge badge-brand lb-me-tag">我</span>}
@@ -92,13 +105,11 @@ function avatarColor(index: number) {
                       </div>
                     </div>
                   </td>
-                  {isLoggedIn && (
-                    <td class="lb-record tabular">
-                      <span>作答 <strong>{item.attempt_count}</strong> 题</span>
-                      <span class="lb-dot">·</span>
-                      <span>完读 <strong>{item.read_count}</strong> 篇</span>
-                    </td>
-                  )}
+                  <td class="lb-record tabular">
+                    <span>{formatCount.format(item.read_count)} 篇</span>
+                    {isLoggedIn && <span class="lb-completed">完读 {formatCount.format(item.completed_count)} 篇</span>}
+                  </td>
+                  <td class="lb-record tabular">{formatCount.format(item.attempt_count)} 次</td>
                   <td class="tabular lb-streak">
                     {item.checkin_streak > 0 ? (
                       <span class="lb-streak-on">{item.checkin_streak} 天</span>
@@ -180,6 +191,8 @@ function avatarColor(index: number) {
     background: var(--brand-soft);
   }
 
+  .lb-rank-heading { width: 68px; }
+
   .lb-rank {
     font-weight: 700;
     color: var(--ink-muted);
@@ -204,18 +217,6 @@ function avatarColor(index: number) {
     gap: 10px;
   }
 
-  .lb-avatar {
-    width: 28px;
-    height: 28px;
-    border-radius: 999px;
-    color: #fff;
-    display: inline-grid;
-    place-items: center;
-    font-size: 12px;
-    font-weight: 700;
-    flex-shrink: 0;
-  }
-
   .lb-user-text {
     display: flex;
     align-items: center;
@@ -226,6 +227,7 @@ function avatarColor(index: number) {
   .lb-user-text strong {
     font-size: 14px;
     color: var(--ink-primary);
+    overflow-wrap: anywhere;
   }
 
   .lb-me-tag {
@@ -244,10 +246,10 @@ function avatarColor(index: number) {
     white-space: nowrap;
   }
 
-  .lb-dot {
-    margin: 0 6px;
+  .lb-completed {
+    display: block;
     color: var(--ink-muted);
-    opacity: 0.55;
+    font-size: 12px;
   }
 
   .lb-streak {
@@ -275,5 +277,16 @@ function avatarColor(index: number) {
     white-space: nowrap;
     font-size: 15px;
     color: var(--brand);
+  }
+
+  @media (max-width: 600px) {
+    .lb-table th,
+    .lb-table td { padding-inline: 3px; }
+    .lb-rank-heading { width: 27px; }
+    .lb-user { gap: 6px; }
+    .lb-user-text { min-width: 0; }
+    .lb-table th,
+    .lb-record,
+    .lb-streak { font-size: 12px; }
   }
 </style>

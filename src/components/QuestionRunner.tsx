@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import BookmarkButton from "@/components/BookmarkButton";
 
 export interface QuestionPart {
@@ -29,6 +29,7 @@ interface Props {
   question: QuestionData;
   isLoggedIn: boolean;
   initialBookmarked?: boolean;
+  initialAttemptCount: number;
   nextUrl?: string | null;
   prevUrl?: string | null;
 }
@@ -37,12 +38,16 @@ export default function QuestionRunner({
   question,
   isLoggedIn,
   initialBookmarked = false,
+  initialAttemptCount,
   nextUrl,
   prevUrl,
 }: Props) {
   const [selected, setSelected] = useState<string[]>(() => question.parts.map(() => ""));
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [submissionError, setSubmissionError] = useState("");
+  const submittingRef = useRef(false);
+  const pendingAttempt = useRef<{ answer: string; key: string } | null>(null);
   const [viewedFirst, setViewedFirst] = useState(false);
   const [guessedMarked, setGuessedMarked] = useState(false);
   const [startTime] = useState(() => Date.now());
@@ -52,6 +57,7 @@ export default function QuestionRunner({
     explanation: string;
     learningExplanationHtml?: string;
     persisted: boolean;
+    attemptCount: number | null;
     nextReviewDue: string | null;
     pointsAwarded?: number;
     pointsBalance?: number | null;
@@ -60,31 +66,38 @@ export default function QuestionRunner({
 
   const hasChoices = question.parts.length > 0 && Object.keys(question.parts[0]?.choices || {}).length > 0;
   const allPicked = selected.length > 0 && selected.every((v) => v !== "");
+  const attemptCount = result?.attemptCount ?? initialAttemptCount;
 
   async function submitAnswer(markViewed = false) {
-    if (submitting) return;
+    if (submitted || submittingRef.current) return;
+    submittingRef.current = true;
     setSubmitting(true);
+    setSubmissionError("");
     const combined = markViewed ? "VIEWED" : selected.join("");
-    const idempotencyKey = `${question.id}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    if (pendingAttempt.current?.answer !== combined) {
+      pendingAttempt.current = { answer: combined, key: `web-${Date.now()}-${Math.random().toString(36).slice(2, 12)}` };
+    }
 
     try {
       const res = await fetch("/api/v1/attempts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          idempotencyKey,
+          idempotencyKey: pendingAttempt.current.key,
           questionId: question.id,
           selectedAnswer: combined,
           viewedSolution: markViewed,
           durationMs: Date.now() - startTime,
         }),
       });
+      if (!res.ok) throw new Error("attempt_failed");
       const data = (await res.json()) as {
         isCorrect: boolean;
         correctAnswer: string;
         explanation: string;
         learningExplanationHtml?: string;
         persisted: boolean;
+        attemptCount: number | null;
         nextReviewDue: string | null;
         pointsAwarded?: number;
         pointsBalance?: number | null;
@@ -102,7 +115,10 @@ export default function QuestionRunner({
           localStorage.setItem("rkgx_guest_attempts", JSON.stringify(hist.slice(0, 100)));
         } catch {}
       }
+    } catch {
+      setSubmissionError("提交失败，请重试。");
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }
@@ -125,6 +141,7 @@ export default function QuestionRunner({
   useEffect(() => {
     if (!hasChoices || question.parts.length !== 1 || submitted) return;
     const onKey = (e: KeyboardEvent) => {
+      if (submittingRef.current) return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA") return;
       const key = e.key.toUpperCase();
@@ -145,6 +162,11 @@ export default function QuestionRunner({
           <span class="badge badge-brand">{question.questionType}</span>
           {question.sourceLabel && <span class="badge badge-muted">{question.sourceLabel}</span>}
           {!question.isScorable && <span class="badge badge-amber">争议题（不计对错）</span>}
+          {isLoggedIn && (
+            <span class={`q-attempt-count${attemptCount === 0 ? " is-unanswered" : ""}`} aria-live="polite">
+              {attemptCount > 0 ? `已做 ${attemptCount} 次` : "未做"}
+            </span>
+          )}
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
           {(question.sectionCode || question.textbookPrintPage) && (
@@ -210,7 +232,7 @@ export default function QuestionRunner({
                     <button
                       key={letter}
                       type="button"
-                      disabled={submitted}
+                      disabled={submitted || submitting}
                       class={[
                         "choice-btn",
                         isPicked && !submitted ? "selected" : "",
@@ -263,6 +285,7 @@ export default function QuestionRunner({
           )}
         </div>
       )}
+      {submissionError && <p class="text-err" role="alert">{submissionError}</p>}
 
       {submitted && result && (
         <div
@@ -297,7 +320,7 @@ export default function QuestionRunner({
           {result.pointsAwarded && result.pointsAwarded > 0 ? (
             <div style="margin-bottom:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
               <span class="badge badge-amber">
-                ✦ +{result.pointsAwarded} 积分
+                ✦ +{result.pointsAwarded} 学分
               </span>
               {typeof result.pointsBalance === "number" && (
                 <a href="/rewards/" style="font-size:12.5px;color:var(--brand);font-weight:600;text-decoration:underline;">

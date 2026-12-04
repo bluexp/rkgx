@@ -82,7 +82,7 @@ export async function settleDailyTop5GxCoins(
     const curBalance = userRow?.gx_coins_balance ?? 0;
 
     const ledgerId = `gx_${randomHex(10)}`;
-    const title = `${bizDate} 每日积分第 ${rank} 名奖励`;
+    const title = `${bizDate} 每日学分第 ${rank} 名奖励`;
 
     const ins = await dbUser
       .prepare(
@@ -120,8 +120,8 @@ export async function settleDailyTop5GxCoins(
     await dbUser
       .prepare(
         `UPDATE users
-         SET gx_coins_balance = gx_coins_balance + ?,
-             gx_coins_lifetime = gx_coins_lifetime + ?,
+         SET gx_coins_balance = round(gx_coins_balance + ?, 1),
+             gx_coins_lifetime = round(gx_coins_lifetime + ?, 1),
              updated_at = ?
          WHERE id = ?`
       )
@@ -153,7 +153,7 @@ export async function settleDailyTop5GxCoins(
         senderId,
         c.user_id,
         `🎉 恭喜获得 1 枚 GX 币（${bizDate} 日榜第 ${rank} 名）`,
-        `你在 ${bizDate} 每日学习积分榜位列第 ${rank} 名（当日共获 ${c.daily_points} 积分），系统已于凌晨自动发放 ${GX_DAILY_REWARD_COINS} 枚 GX 币至你的账户，当前余额 ${finalBalance} 枚 GX 币。继续加油！`,
+        `你在 ${bizDate} 每日学分榜位列第 ${rank} 名（当日共获 ${c.daily_points} 学分），系统已于凌晨自动发放 ${GX_DAILY_REWARD_COINS} 枚 GX 币至你的账户，当前余额 ${finalBalance} 枚 GX 币。继续加油！`,
         nowIso,
         nowIso
       )
@@ -223,20 +223,20 @@ export async function adjustUserGxCoins(
     const upd = await dbUser
       .prepare(
         `UPDATE users
-         SET gx_coins_balance = gx_coins_balance - ?, updated_at = ?
+         SET gx_coins_balance = round(gx_coins_balance - ?, 1), updated_at = ?
          WHERE id = ? AND gx_coins_balance >= ?`
       )
       .bind(absDelta, nowIso, params.userId, absDelta)
       .run();
     if ((upd.meta?.changes ?? 0) === 0) {
-      return { ok: false, error: "该学员当前 GX 币余额不足扣减", status: 400 };
+      return { ok: false, error: "该学伴当前 GX 币余额不足扣减", status: 400 };
     }
   } else {
     const upd = await dbUser
       .prepare(
         `UPDATE users
-         SET gx_coins_balance = gx_coins_balance + ?,
-             gx_coins_lifetime = gx_coins_lifetime + ?,
+         SET gx_coins_balance = round(gx_coins_balance + ?, 1),
+             gx_coins_lifetime = round(gx_coins_lifetime + ?, 1),
              updated_at = ?
          WHERE id = ?`
       )

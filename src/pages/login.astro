@@ -3,12 +3,15 @@ import BaseLayout from "@/layouts/BaseLayout.astro";
 import WeChatLoginCard from "@/components/WeChatLoginCard";
 import { isWeChatBrowser, safeNextUrl } from "@/lib/auth";
 
-if (Astro.locals.user) {
+const reverifyDeletion = Astro.url.searchParams.get("reauth") === "delete";
+const deletedMember = Astro.cookies.get("rkgx_deleted_member")?.value;
+if (deletedMember) Astro.cookies.delete("rkgx_deleted_member", { path: "/login/" });
+if (Astro.locals.user && !reverifyDeletion) {
   return Astro.redirect(safeNextUrl(Astro.url.searchParams.get("next")));
 }
 
 const env = Astro.locals.runtime.env;
-const nextUrl = safeNextUrl(Astro.url.searchParams.get("next"));
+const nextUrl = reverifyDeletion ? "/me/delete/" : safeNextUrl(Astro.url.searchParams.get("next"));
 const errorCode = Astro.url.searchParams.get("error");
 const inWeChat = isWeChatBrowser(Astro.request.headers.get("user-agent"));
 const accountName = env.WECHAT_OFFICIAL_ACCOUNT_NAME || "信息系统项目管理师";
@@ -18,6 +21,20 @@ const openQrEnabled = Boolean(env.WECHAT_OPEN_APP_ID && env.WECHAT_OPEN_APP_SECR
 
 <BaseLayout title="微信登录" activeNav="me" hideMobileTabbar={true}>
   <section class="wrap" style="padding:48px 18px 64px;">
+    {reverifyDeletion ? (
+      <p style="text-align:center;">请重新登录要注销的账号。登录后还需确认注销。</p>
+    ) : deletedMember && (
+      <p role="status" style="text-align:center;color:var(--brand);">账号已注销，所有设备均已退出登录。</p>
+    )}
+    {deletedMember && (
+      <script define:vars={{ deletedMember }}>
+        try {
+          for (const key of Object.keys(localStorage)) {
+            if (key.startsWith(`rkgx_member_case:${deletedMember}:`)) localStorage.removeItem(key);
+          }
+        } catch {}
+      </script>
+    )}
     <WeChatLoginCard
       client:load
       nextUrl={nextUrl}

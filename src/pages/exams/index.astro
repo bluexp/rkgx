@@ -1,5 +1,7 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
+import { getOriginalPracticeChapters } from "@/lib/original-practice";
+import { getQuestionProgress } from "@/lib/question-progress";
 import { FREE_QUESTION_LIMIT, getFreeGuestQuestionIds, questionListStem } from "@/lib/security";
 
 const db = Astro.locals.runtime.env.DB_CONTENT;
@@ -10,7 +12,7 @@ const freeIds = isGuest ? await getFreeGuestQuestionIds(db) : null;
 const EXAM_FREE_LIMIT = FREE_QUESTION_LIMIT;
 const activePaper = Astro.url.searchParams.get("paper") || "";
 
-const [papersRes, verRow] = await Promise.all([
+const [papersRes, chapters] = await Promise.all([
   db
     .prepare("SELECT * FROM papers WHERE subject = '综合知识' ORDER BY year DESC, term, batch")
     .all<{
@@ -22,10 +24,10 @@ const [papersRes, verRow] = await Promise.all([
       observed_numbers: number;
       absent_numbers_json: string;
     }>(),
-  db.prepare("SELECT value FROM site_meta WHERE key = 'exam_bank_version'").first<{ value: string }>(),
+  getOriginalPracticeChapters(db),
 ]);
 const papers = papersRes.results || [];
-const examVersion = verRow?.value || "1.0.1";
+const originalCount = chapters.reduce((total, chapter) => total + chapter.question_count, 0);
 
 let paperQuestions: {
   id: string;
@@ -37,8 +39,6 @@ let paperQuestions: {
   is_scorable: number;
 }[] = [];
 
-const statusMap = new Map<string, "ok" | "err">();
-
 if (activePaper) {
   const qRes = await db
     .prepare(
@@ -48,28 +48,13 @@ if (activePaper) {
     .bind(activePaper)
     .all<typeof paperQuestions[number]>();
   paperQuestions = qRes.results || [];
-
-  if (user && paperQuestions.length > 0) {
-    const placeholders = paperQuestions.map(() => "?").join(",");
-    const attRes = await dbUser
-      .prepare(
-        `SELECT question_id, is_correct
-         FROM attempts
-         WHERE user_id = ? AND question_id IN (${placeholders})
-         ORDER BY created_at ASC`
-      )
-      .bind(user.id, ...paperQuestions.map((q) => q.id))
-      .all<{ question_id: string; is_correct: number }>();
-    for (const row of attRes.results || []) {
-      statusMap.set(row.question_id, row.is_correct ? "ok" : "err");
-    }
-  }
 }
 
-const doneCount = paperQuestions.filter((q) => statusMap.has(q.id)).length;
-const okCount = paperQuestions.filter((q) => statusMap.get(q.id) === "ok").length;
+const progress = await getQuestionProgress(dbUser, user?.id, paperQuestions);
+const doneCount = progress.size;
+const okCount = Array.from(progress.values()).filter((record) => record.isCorrect).length;
 const nextUnanswered =
-  paperQuestions.find((q) => (!freeIds || freeIds.has(q.id)) && !statusMap.has(q.id));
+  paperQuestions.find((q) => (!freeIds || freeIds.has(q.id)) && !progress.has(q.id));
 const pctDone = paperQuestions.length > 0 ? Math.round((doneCount / paperQuestions.length) * 100) : 0;
 const paperProgressStyle = `width:${pctDone}%;height:100%;border-radius:999px;background:var(--brand);transition:width 0.3s;`;
 
@@ -90,10 +75,10 @@ function paperTitle(p: { year: number; term: string; batch: number }) {
     <!-- Sub-Navigation Pills -->
     <div class="filter-bar">
       <a href="/exams/" class:list={["pill-link", { active: !activePaper }]}>历年真题 (11套)</a>
-      <a href="/learn/" class="pill-link">按章练习</a>
+      <a href="/learn/" class="pill-link tabular">按章练习 ({chapters.length}章)</a>
       <a href="/exams/cases/" class="pill-link">下午案例 (33题)</a>
       <a href="/exams/calculations/" class="pill-link">计算专题 (10讲)</a>
-      <a href="/exams/original/" class="pill-link">原创练习 (192题)</a>
+      <a href="/exams/original/" class="pill-link tabular">原创练习 ({originalCount}题)</a>
       <a href="/exams/textbook/" class="pill-link">教材课后题 (225题)</a>
       <a href="/exams/supplement/" class="pill-link">超纲新题 (28题)</a>
       <a href="/exams/figures/" class="pill-link">速查图表 (49张)</a>
@@ -101,9 +86,9 @@ function paperTitle(p: { year: number; term: string; batch: number }) {
 
     {isGuest && (
       <div class="guest-preview-bar">
-        <span>未登录仅可免费试看前 {EXAM_FREE_LIMIT} 套试卷 / 前 {EXAM_FREE_LIMIT} 题，其余内容已置灰，微信免费登录后即可全部解锁。</span>
+        <span>访客可查看前 {EXAM_FREE_LIMIT} 套试卷、试做每套前 {EXAM_FREE_LIMIT} 题。微信登录后可查看全部题目。</span>
         <a href={`/login/?next=${encodeURIComponent(activePaper ? `/exams/?paper=${activePaper}` : "/exams/")}`} class="btn btn-primary btn-sm">
-          免费登录解锁 →
+          微信登录 →
         </a>
       </div>
     )}
@@ -171,7 +156,7 @@ function paperTitle(p: { year: number; term: string; batch: number }) {
           <div>
             {paperQuestions.map((q) => {
               const locked = freeIds !== null && !freeIds.has(q.id);
-              const st = statusMap.get(q.id);
+              const record = progress.get(q.id);
               const target = `/exams/questions/${q.id}/?paper=${activePaper}`;
               const href = locked ? `/login/?next=${encodeURIComponent(target)}` : target;
               return (
@@ -179,12 +164,15 @@ function paperTitle(p: { year: number; term: string; batch: number }) {
                   <span
                     class:list={[
                       "q-num",
-                      { "st-ok": !locked && st === "ok", "st-err": !locked && st === "err" },
+                      { "st-ok": record?.isCorrect === true, "st-err": record?.isCorrect === false },
                     ]}
                   >
                     {locked ? "🔒" : String(q.source_number).padStart(2, "0")}
                   </span>
-                  <div class="q-row-stem">{questionListStem(q.stem, locked)}</div>
+                  <div>
+                    <div class="q-row-stem">{questionListStem(q.stem, locked)}</div>
+                    {record && <span class="q-attempt-count">已做 {record.count} 次</span>}
+                  </div>
                   <div class="q-row-meta">
                     {!locked && !q.is_scorable && <span class="badge badge-amber">不计分</span>}
                     {q.section_code && <span class="badge badge-muted mono">{q.section_code}</span>}
@@ -219,26 +207,27 @@ function paperTitle(p: { year: number; term: string; batch: number }) {
             </span>
           </div>
 
-          <div class="q-sheet-grid">
+          <div class:list={["q-sheet-grid", { "has-attempt-counts": doneCount > 0 }]}>
             {paperQuestions.map((q) => {
               const locked = freeIds !== null && !freeIds.has(q.id);
-              const st = statusMap.get(q.id);
+              const record = progress.get(q.id);
               const target = `/exams/questions/${q.id}/?paper=${activePaper}`;
               const href = locked ? `/login/?next=${encodeURIComponent(target)}` : target;
               return (
                 <a
                   href={href}
-                  title={`第 ${q.source_number} 题`}
+                  aria-label={`第 ${q.source_number} 题${record ? `，已做 ${record.count} 次，最近一次${record.isCorrect ? "答对" : "答错"}` : locked ? "，登录后查看" : ""}`}
                   class:list={[
                     "q-sheet-btn",
                     {
                       "st-locked": locked,
-                      "st-ok": !locked && st === "ok",
-                      "st-err": !locked && st === "err",
+                      "st-ok": record?.isCorrect === true,
+                      "st-err": record?.isCorrect === false,
                     },
                   ]}
                 >
-                  {q.source_number}
+                  <span>{q.source_number}</span>
+                  {record && <span class="q-sheet-attempt-count">{record.count} 次</span>}
                 </a>
               );
             })}

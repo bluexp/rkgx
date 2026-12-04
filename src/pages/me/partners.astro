@@ -1,0 +1,307 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import StudyPartnerProfile from "@/components/StudyPartnerProfile.astro";
+import { beijingDate } from "@/lib/points";
+import { checkRateLimit } from "@/lib/security";
+import { formatStudentNumber, parseStudentNumber } from "@/lib/student-number";
+import {
+  STUDY_PARTNER_DETAILS_COST, endStudyPartnership, findStudyPartner, followStudyPartner, likeStudyPartner,
+  listFollowedStudyPartners, listStudyPartners, readStudyPartnerProgress, requestStudyPartner,
+  respondToStudyPartner, unfollowStudyPartner, unlockStudyPartnerDetails,
+} from "@/lib/study-partners";
+
+const path = "/me/partners/";
+const user = Astro.locals.user;
+if (!user) return Astro.redirect("/login/?next=" + encodeURIComponent(path));
+
+const db = Astro.locals.runtime.env.DB_USER;
+const today = beijingDate();
+let error = "";
+if (Astro.request.method === "POST") {
+  if (Astro.request.headers.get("origin") !== Astro.url.origin) {
+    return new Response("来源校验未通过。", { status: 403 });
+  }
+  const form = await Astro.request.formData().catch(() => null);
+  if (form?.get("account") !== user.id) {
+    return new Response("当前登录账号已变更，请重新打开学习搭子页面。", { status: 400 });
+  }
+
+  const action = form.get("action");
+  if (action === "follow" || action === "unfollow" || action === "details") {
+    const number = parseStudentNumber(String(form.get("number") ?? ""));
+    if (number === null) return new Response("请填写对方的完整学号。", { status: 400 });
+    const resultPath = path + "?number=" + formatStudentNumber(number);
+    if (action === "unfollow") {
+      await unfollowStudyPartner(db, user.id, number);
+      return Astro.redirect(path + "#followed-partners", 303);
+    }
+    if (!await checkRateLimit(db, `study-partner-lookup:${user.id}`, 60, 3600)) {
+      return new Response("查询频率过高，请稍后再试。", { status: 429 });
+    }
+    if (action === "follow") {
+      if (await followStudyPartner(db, user.id, number)) return Astro.redirect(resultPath + "#find-partner", 303);
+      error = "暂时无法关注这位学伴，请核对学号和对方的可见范围。";
+    } else {
+      if (await unlockStudyPartnerDetails(db, user.id, number, today)) {
+        return Astro.redirect(resultPath + "&details=1#find-partner", 303);
+      }
+      error = "无法查看详情，请核对学分余额和对方的可见范围。";
+    }
+    Astro.response.status = 409;
+  } else if (action === "request") {
+    const number = parseStudentNumber(String(form.get("number") ?? ""));
+    if (number === null) return new Response("请填写对方的完整学号。", { status: 400 });
+    if (!await checkRateLimit(db, `study-partner-request:${user.id}`, 20, 86400)) {
+      Astro.response.status = 429;
+      error = "今天的申请次数已用完，请明天再试。";
+    } else if (await requestStudyPartner(db, user.id, number)) {
+      return Astro.redirect(path + "#sent-requests", 303);
+    } else {
+      Astro.response.status = 409;
+      error = "当前无法发送申请，请核对学号和申请状态。";
+    }
+  } else if (action === "accept" || action === "decline") {
+    const requestId = form.get("requestId");
+    if (typeof requestId !== "string" || !/^[a-f\d-]{36}$/.test(requestId)) {
+      return new Response("申请无效，请刷新页面。", { status: 400 });
+    }
+    const decision = action === "accept" ? "accepted" : "declined";
+    if (await respondToStudyPartner(db, user.id, requestId, decision)) {
+      return Astro.redirect(path + (decision === "accepted" ? "#my-partners" : "#incoming-requests"), 303);
+    }
+    Astro.response.status = 409;
+    error = "申请暂不可处理。请刷新查看申请状态和当前结对情况。";
+  } else if (action === "like" || action === "end") {
+    const requestId = form.get("requestId");
+    if (typeof requestId !== "string" || !/^[a-f\d-]{36}$/.test(requestId)) {
+      return new Response("搭子关系无效，请刷新页面。", { status: 400 });
+    }
+    const saved = action === "like"
+      ? await likeStudyPartner(db, user.id, requestId, today)
+      : await endStudyPartnership(db, user.id, requestId);
+    if (saved) return Astro.redirect(path + "#my-partners", 303);
+    Astro.response.status = 409;
+    error = "这段搭子关系已变更，请刷新查看。";
+  } else {
+    return new Response("无效操作。", { status: 400 });
+  }
+}
+
+const [myNumber, requests, partnerProgress, followed] = await Promise.all([
+  db.prepare("SELECT number FROM learner_student_numbers WHERE user_id = ?").bind(user.id).first<number>("number"),
+  listStudyPartners(db, user.id),
+  readStudyPartnerProgress(db, user.id, today),
+  listFollowedStudyPartners(db, user.id),
+]);
+const incoming = requests.filter(request => request.status === "pending" && !request.outgoing);
+const sent = requests.filter(request => request.status !== "accepted" && request.outgoing);
+const partner = requests.find(request => request.status === "accepted");
+const progress = partner && partnerProgress?.request_id === partner.request_id ? partnerProgress : null;
+
+const query = Astro.url.searchParams.get("number")?.trim() ?? "";
+const number = parseStudentNumber(query);
+let candidate: Awaited<ReturnType<typeof findStudyPartner>> = null;
+let searchMessage = "";
+if (Astro.url.searchParams.has("number")) {
+  if (number === null) searchMessage = "请输入对方的完整学号。";
+  else if (number === myNumber) searchMessage = "这是你自己的学号，请输入另一位学伴的学号。";
+  else if (!await checkRateLimit(db, `study-partner-lookup:${user.id}`, 60, 3600)) {
+    Astro.response.status = 429;
+    searchMessage = "查询频率过高，请稍后再试。";
+  } else {
+    candidate = await findStudyPartner(db, user.id, number);
+    if (!candidate) searchMessage = "未找到该学号对应的学伴。";
+  }
+}
+const canViewDetails = candidate?.details_unlocked || candidate?.status === "accepted";
+const showDetails = canViewDetails && Astro.url.searchParams.get("details") === "1";
+const candidatePath = path + "?number=" + encodeURIComponent(query);
+---
+
+<BaseLayout title="学习搭子" activeNav="me" wrapMobileHeader>
+  <div class="wrap study-partners">
+    <a class="back" href="/me/">返回个人中心</a>
+    <h1 class="serif">学习搭子</h1>
+    {myNumber !== null && <p class="detail tabular">我的学号 <strong>{formatStudentNumber(myNumber)}</strong></p>}
+    {error && <p class="error" role="alert">{error}</p>}
+
+    <section aria-labelledby="my-partners">
+      <h2 id="my-partners">我的学习搭子</h2>
+      {partner ? (
+        <div>
+          <div class="partner-row current-partner">
+            <StudyPartnerProfile member={partner} details={partner} expandable />
+            <form method="post" action={path}>
+              <input type="hidden" name="account" value={user.id} />
+              <input type="hidden" name="requestId" value={partner.request_id} />
+              <button type="submit" class="btn btn-primary btn-sm" name="action" value="like" disabled={Boolean(progress?.liked_today)}>
+                {progress?.liked_today ? "今天已点赞" : "给搭子点赞"}
+              </button>
+            </form>
+          </div>
+          {progress && (
+            <>
+              <dl class="progress tabular" aria-label="搭子的学习进度">
+                <div><dt>累计答题</dt><dd>{progress.attempts} 题</dd></div>
+                <div><dt>练习正确率</dt><dd>{progress.attempts ? `${Math.round(progress.correct * 100 / progress.attempts)}%` : "—"}</dd></div>
+                <div><dt>完读文章</dt><dd>{progress.completed_reads} 篇</dd></div>
+              </dl>
+              <p class="detail tabular">送出 {progress.likes_given} 个赞 · 收到 {progress.likes_received} 个赞</p>
+            </>
+          )}
+          <details>
+            <summary class="detail">解除学习搭子</summary>
+            <form method="post" action={path} class="actions">
+              <input type="hidden" name="account" value={user.id} />
+              <input type="hidden" name="requestId" value={partner.request_id} />
+              <button type="submit" class="btn btn-secondary btn-sm" name="action" value="end">确认解除</button>
+            </form>
+          </details>
+        </div>
+      ) : <p class="detail">暂无学习搭子。每人同时可以有一位学习搭子。</p>}
+    </section>
+
+    <section aria-labelledby="find-partner">
+      <h2 id="find-partner">查找学伴</h2>
+      <form method="get" action={path}>
+        <label for="student-number">对方学号</label>
+        <div class="actions">
+          <input id="student-number" name="number" value={query} type="text" inputmode="numeric"
+            required maxlength="16" pattern="[0-9]{6,16}" title="完整学号，例如 000001"
+            placeholder="例如 000001" autocomplete="off" />
+          <button type="submit" class="btn btn-secondary">查找</button>
+        </div>
+      </form>
+      {searchMessage && <p class="detail" role="status">{searchMessage}</p>}
+      {candidate && (
+        <div class="partner-row search-result">
+          <StudyPartnerProfile member={candidate} details={showDetails ? candidate : undefined} />
+          <div class="actions">
+            <form method="post" action={candidatePath} class="actions">
+              <input type="hidden" name="account" value={user.id} />
+              <input type="hidden" name="number" value={query} />
+              {candidate.has_details ? (
+                canViewDetails ? (
+                  <a class="btn btn-secondary btn-sm" href={candidatePath + (showDetails ? "" : "&details=1") + "#find-partner"}>
+                    {showDetails ? "收起详情" : "查看详情"}
+                  </a>
+                ) : (
+                  <button class="btn btn-secondary btn-sm" name="action" value="details" type="submit"
+                    disabled={user.pointsBalance < STUDY_PARTNER_DETAILS_COST}>
+                    查看详情 · {STUDY_PARTNER_DETAILS_COST} 学分
+                  </button>
+                )
+              ) : <span class="detail">暂无公开详情</span>}
+              {candidate.has_details && !canViewDetails && user.pointsBalance < STUDY_PARTNER_DETAILS_COST &&
+                <span class="detail">学分不足</span>}
+              {candidate.is_followed ? (
+                <a class="btn btn-ghost btn-sm" href="#followed-partners">已关注</a>
+              ) : (
+                <button class="btn btn-secondary btn-sm" name="action" value="follow" type="submit">关注</button>
+              )}
+            </form>
+            {candidate.status === "accepted" ? <span class="detail">已是学习搭子</span>
+              : partner ? <span class="detail">你已有学习搭子</span>
+              : candidate.paired ? <span class="detail">对方已有学习搭子</span>
+              : candidate.status === "pending" ? (candidate.outgoing
+                ? <span class="detail">申请已发出</span>
+                : <a class="btn btn-secondary btn-sm" href="#incoming-requests">处理对方的申请</a>)
+              : candidate.status === "declined" && candidate.outgoing ? <span class="detail">对方已婉拒</span>
+              : (
+                <form method="post" action={path}>
+                  <input type="hidden" name="account" value={user.id} />
+                  <input type="hidden" name="number" value={formatStudentNumber(candidate.number)} />
+                  <button type="submit" class="btn btn-primary btn-sm" name="action" value="request">申请成为学习搭子</button>
+                </form>
+              )}
+          </div>
+        </div>
+      )}
+    </section>
+
+    <section aria-labelledby="followed-partners">
+      <h2 id="followed-partners">关注列表</h2>
+      {followed.length === 0 ? <p class="detail">暂无关注的学伴。</p> : (
+        <ul class="people-list">
+          {followed.map(member => (
+            <li class="partner-row">
+              {member.discoverable ? <StudyPartnerProfile member={member} /> : <span class="detail">对方已关闭学号搜索</span>}
+              <form method="post" action={path} class="actions">
+                <input type="hidden" name="account" value={user.id} />
+                <input type="hidden" name="number" value={formatStudentNumber(member.number)} />
+                {member.discoverable ? (
+                  <a class="btn btn-secondary btn-sm" href={path + "?number=" + formatStudentNumber(member.number) + "#find-partner"}>
+                    查看学伴
+                  </a>
+                ) : null}
+                <button type="submit" class="btn btn-ghost btn-sm" name="action" value="unfollow">取消关注</button>
+              </form>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+
+    <section aria-labelledby="incoming-requests">
+      <h2 id="incoming-requests">收到的申请</h2>
+      {incoming.length === 0 ? <p class="detail">暂无待处理申请。</p> : (
+        <ul class="people-list">
+          {incoming.map(request => (
+            <li class="partner-row">
+              <StudyPartnerProfile member={request} />
+              <form method="post" action={path} class="actions">
+                <input type="hidden" name="account" value={user.id} />
+                <input type="hidden" name="requestId" value={request.request_id} />
+                {partner || request.paired
+                  ? <span class="detail">{partner ? "你已有学习搭子" : "对方已有学习搭子"}</span>
+                  : <button type="submit" class="btn btn-primary btn-sm" name="action" value="accept">接受</button>}
+                <button type="submit" class="btn btn-ghost btn-sm" name="action" value="decline">婉拒</button>
+              </form>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+
+    <section aria-labelledby="sent-requests">
+      <h2 id="sent-requests">发出的申请</h2>
+      {sent.length === 0 ? <p class="detail">暂无发出的申请。</p> : (
+        <ul class="people-list">
+          {sent.map(request => (
+            <li class="partner-row">
+              <StudyPartnerProfile member={request} />
+              <span class="detail">{request.status === "declined" ? "对方已婉拒" : partner ? "你已有学习搭子" : request.paired ? "对方已有学习搭子" : "等待对方接受"}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+
+  </div>
+</BaseLayout>
+
+<style>
+  .study-partners { max-width: 680px; padding-block: 32px 64px; }
+  .back { color: var(--brand); font-size: 14px; }
+  h1 { margin: 16px 0 8px; font-size: clamp(30px, 6vw, 42px); }
+  h1::after { content: ""; display: block; width: 28px; height: 2px; margin-top: 10px; background: var(--brand); }
+  section { padding-block: 22px; border-top: 1px solid var(--border-hairline); }
+  h2 { margin: 0 0 12px; font-size: 20px; scroll-margin-top: 88px; }
+  p { margin: 8px 0 12px; }
+  .detail { color: var(--ink-muted); font-size: 14px; }
+  .detail strong { color: var(--ink-primary); }
+  label { display: block; margin-bottom: 6px; color: var(--ink-secondary); font-size: 14px; }
+  input[type="text"] { flex: 1 1 180px; min-width: 0; padding: 9px 12px; font: inherit; color: var(--ink-primary); background: var(--bg-canvas); border: 1px solid var(--border-strong); border-radius: 6px; }
+  .error { color: var(--err); }
+  .actions, .partner-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .people-list { padding: 0; margin: 0; list-style: none; }
+  .partner-row { justify-content: space-between; border-top: 1px solid var(--border-hairline); padding-block: 12px; }
+  .current-partner { align-items: flex-start; }
+  .current-partner > form { display: flex; min-height: 42px; align-items: center; }
+  .search-result { margin-top: 16px; }
+  .progress { display: flex; flex-wrap: wrap; gap: 12px 30px; margin: 6px 0 12px; }
+  .progress dt { color: var(--ink-muted); font-size: 13px; }
+  .progress dd { margin: 2px 0 0; color: var(--ink-primary); font-size: 20px; font-weight: 700; }
+  details summary { cursor: pointer; }
+  details form { margin-top: 8px; }
+</style>

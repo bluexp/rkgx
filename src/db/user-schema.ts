@@ -3,7 +3,7 @@ import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core"
 export const users = sqliteTable("users", {
   id: text("id").primaryKey(),
   wechatUnionid: text("wechat_unionid").unique(),
-  nickname: text("nickname").notNull().default("备考学员"),
+  nickname: text("nickname").notNull().default("备考学伴"),
   avatarUrl: text("avatar_url").notNull().default(""),
   role: text("role").notNull().default("learner"),
   targetExam: text("target_exam").notNull().default("2026年下半年"),

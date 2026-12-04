@@ -1,5 +1,9 @@
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { formatBeijingTime } from "@/lib/time";
+import { GX_PUBLICATIONS } from "@/lib/gx-publication-options";
+import type { GxExchangeResult } from "@/lib/gx-exchange";
+import Icon from "./Icon";
+import "./RewardsStore.css";
 
 export interface RewardItem {
   id: string;
@@ -49,6 +53,8 @@ export interface RedemptionEntry {
 
 interface Props {
   isLoggedIn: boolean;
+  accountId: string | null;
+  pointsPerGx: number;
   initialBalance: number;
   initialLifetime: number;
   initialGxBalance: number;
@@ -72,9 +78,9 @@ function getCostParts(item: RewardItem) {
 }
 
 function formatCostText(gx: number, pts: number) {
-  if (gx > 0 && pts > 0) return `${gx} GX 币 + ${pts} 积分`;
+  if (gx > 0 && pts > 0) return `${gx} GX 币 + ${pts} 学分`;
   if (gx > 0) return `${gx} GX 币`;
-  return `${pts} 积分`;
+  return `${pts} 学分`;
 }
 
 const CAT_LABEL: Record<string, string> = {
@@ -117,12 +123,68 @@ export default function RewardsStore(props: Props) {
   const [redeemError, setRedeemError] = useState("");
   const [redeemSuccess, setRedeemSuccess] = useState<{ voucherCode: string; rewardTitle: string } | null>(null);
 
+  const [exchangeAmount, setExchangeAmount] = useState("1");
+  const [exchangeBusy, setExchangeBusy] = useState(false);
+  const [exchangeError, setExchangeError] = useState("");
+  const [exchangeSuccess, setExchangeSuccess] = useState("");
+  const [exchangeNeedsRetry, setExchangeNeedsRetry] = useState(false);
+  const pendingExchange = useRef<{ requestId: string; amount: number } | null>(null);
+  const exchangeInFlight = useRef(false);
+  const maxExchange = Math.floor(balance / props.pointsPerGx);
+  const amount = Number(exchangeAmount);
+  const canExchange = Number.isSafeInteger(amount) && amount > 0 && amount <= maxExchange;
+
+  useEffect(() => {
+    const headerGx = document.querySelector("[data-wallet-gx]");
+    const headerPoints = document.querySelector("[data-wallet-points]");
+    if (headerGx) headerGx.textContent = `${gxBalance} GX`;
+    if (headerPoints) headerPoints.textContent = String(balance);
+  }, [balance, gxBalance]);
+
+  async function submitExchange(e: Event) {
+    e.preventDefault();
+    if (!props.accountId || (!canExchange && !pendingExchange.current) ||
+        exchangeInFlight.current || checkinBusy || redeemBusy) return;
+    exchangeInFlight.current = true;
+    setExchangeBusy(true);
+    setExchangeError("");
+    setExchangeSuccess("");
+    try {
+      pendingExchange.current ??= { requestId: crypto.randomUUID(), amount };
+      const response = await fetch("/api/v1/rewards/exchange-gx", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accountId: props.accountId, ...pendingExchange.current }),
+      });
+      if (response.status >= 500) throw new Error("Exchange result unavailable");
+      const data = await response.json() as GxExchangeResult;
+      pendingExchange.current = null;
+      setExchangeNeedsRetry(false);
+      if (typeof data.balance === "number") setBalance(data.balance);
+      if (typeof data.gxBalance === "number") setGxBalance(data.gxBalance);
+      if (!data.ok) {
+        setExchangeError(data.error || "兑换失败，请稍后重试。");
+        return;
+      }
+      setLedger((current) => [data.pointsEntry, ...current.filter((row) => row.id !== data.pointsEntry.id)]);
+      setGxLedger((current) => [data.gxEntry, ...current.filter((row) => row.id !== data.gxEntry.id)]);
+      setExchangeAmount("1");
+      setExchangeSuccess(`兑换成功，已到账 ${data.gxEntry.delta} GX。`);
+    } catch {
+      setExchangeNeedsRetry(Boolean(pendingExchange.current));
+      setExchangeError("暂时无法确认兑换结果，请重试。");
+    } finally {
+      exchangeInFlight.current = false;
+      setExchangeBusy(false);
+    }
+  }
+
   async function doCheckin() {
     if (!props.isLoggedIn) {
       window.location.href = "/login/?next=/rewards/";
       return;
     }
-    if (checkedIn || checkinBusy) return;
+    if (checkedIn || checkinBusy || exchangeInFlight.current) return;
     setCheckinBusy(true);
     try {
       const res = await fetch("/api/v1/points/checkin", { method: "POST" });
@@ -166,7 +228,7 @@ export default function RewardsStore(props: Props) {
 
   async function submitRedeem(e: Event) {
     e.preventDefault();
-    if (!activeReward || redeemBusy) return;
+    if (!activeReward || redeemBusy || exchangeInFlight.current) return;
     setRedeemBusy(true);
     setRedeemError("");
     try {
@@ -201,7 +263,7 @@ export default function RewardsStore(props: Props) {
       const spentPts = data.pointsSpent ?? pts;
       const spentGx = data.gxCoinsSpent ?? gx;
       const nextPts = data.balance ?? Math.max(0, balance - spentPts);
-      const nextGx = data.gxBalance ?? Math.max(0, gxBalance - spentGx);
+      const nextGx = data.gxBalance ?? Math.max(0, Number((gxBalance - spentGx).toFixed(1)));
       setBalance(nextPts);
       setGxBalance(nextGx);
       setRedeemSuccess({ voucherCode: data.voucherCode!, rewardTitle: data.rewardTitle || activeReward.title });
@@ -290,7 +352,7 @@ export default function RewardsStore(props: Props) {
                   <span class="tabular" style="font-size:32px;font-weight:800;color:var(--ink-primary);letter-spacing:-0.02em;">
                     {balance}
                   </span>
-                  <span style="font-size:13.5px;font-weight:600;color:var(--ink-secondary);margin-left:5px;">积分</span>
+                  <span style="font-size:13.5px;font-weight:600;color:var(--ink-secondary);margin-left:5px;">学分</span>
                 </div>
               </div>
               <div class="tabular" style="font-size:13px;color:var(--ink-muted);margin-top:4px;">
@@ -300,9 +362,9 @@ export default function RewardsStore(props: Props) {
             </>
           ) : (
             <>
-              <h1 style="margin:0;font-size:26px;font-weight:800;letter-spacing:-0.02em;">GX 币商城与学习积分</h1>
+              <h1 style="margin:0;font-size:26px;font-weight:800;letter-spacing:-0.02em;">GX 币商城与学分</h1>
               <div style="font-size:13.5px;color:var(--ink-muted);margin-top:4px;">
-                登录后每日签到、看笔记、做题即可累积积分与 GX 币
+                登录后每日签到、看笔记、做题即可累积学分与 GX 币
               </div>
             </>
           )}
@@ -312,7 +374,7 @@ export default function RewardsStore(props: Props) {
           <button
             type="button"
             class={`btn btn-sm ${checkedIn ? "btn-secondary" : "btn-primary"}`}
-            disabled={checkedIn || checkinBusy}
+            disabled={checkedIn || checkinBusy || exchangeBusy}
             onClick={doCheckin}
           >
             {!props.isLoggedIn
@@ -327,10 +389,57 @@ export default function RewardsStore(props: Props) {
             href="/rewards/rules/"
             style="font-size:13.5px;font-weight:600;color:var(--ink-secondary);text-decoration:underline;text-underline-offset:3px;"
           >
-            积分规则
+            学分规则
           </a>
         </div>
       </div>
+
+      <section class="market-exchange" aria-labelledby="exchange-heading">
+        <div>
+          <h2 id="exchange-heading">学分换 GX</h2>
+          <p class="tabular">{props.pointsPerGx} 学分兑换 1 GX</p>
+        </div>
+        {!props.isLoggedIn ? (
+          <a class="btn btn-secondary btn-sm" href="/login/?next=/rewards/">登录后兑换</a>
+        ) : (
+          <form class="market-exchange-form" onSubmit={submitExchange}>
+            {(maxExchange > 0 || exchangeNeedsRetry) ? (
+              <>
+                <div class="market-exchange-controls">
+                  <label class="market-quantity">
+                    <span>兑换数量</span>
+                    <input type="number" min="1" step="1" inputMode="numeric" value={exchangeAmount}
+                      disabled={exchangeBusy || exchangeNeedsRetry}
+                      onInput={(e) => { setExchangeAmount(e.currentTarget.value); setExchangeError(""); setExchangeSuccess(""); }} />
+                  </label>
+                  <button class="btn btn-primary btn-sm" type="submit"
+                    disabled={(!canExchange && !exchangeNeedsRetry) || exchangeBusy || checkinBusy || redeemBusy}>
+                    {exchangeBusy ? "兑换中…" : exchangeNeedsRetry ? "重试确认" : "确认兑换"}
+                  </button>
+                </div>
+                <p class="tabular">
+                  {canExchange && !exchangeNeedsRetry
+                    ? `扣除 ${amount * props.pointsPerGx} 学分 · 兑换后剩 ${balance - amount * props.pointsPerGx} 学分、${Number((gxBalance + amount).toFixed(1))} GX`
+                    : `当前可兑换 ${maxExchange} GX`}
+                </p>
+              </>
+            ) : (
+              <p>再积累 {props.pointsPerGx - balance} 学分即可兑换</p>
+            )}
+            {exchangeSuccess && <p role="status" class="market-exchange-success">{exchangeSuccess}</p>}
+            {exchangeError && <p role="alert" class="market-exchange-error">{exchangeError}</p>}
+          </form>
+        )}
+      </section>
+
+      <nav class="market-use-links" aria-label="GX 币用途">
+        {Object.entries(GX_PUBLICATIONS).map(([kind, option]) => (
+          <a key={kind} href={`/rewards/${kind}/`}>
+            <span><strong>{option.label}</strong><small>{option.action} · {option.cost} GX</small></span>
+            <Icon name="chevron-right" />
+          </a>
+        ))}
+      </nav>
 
       {/* Editorial Underline Tabs */}
       <div
@@ -342,7 +451,7 @@ export default function RewardsStore(props: Props) {
             ["catalog", `商城 (${rewards.length})`],
             ["orders", `兑换订单 (${redemptions.length})`],
             ["gx_ledger", `GX 币明细 (${gxLedger.length})`],
-            ["ledger", `积分明细 (${ledger.length})`],
+            ["ledger", `学分明细 (${ledger.length})`],
           ] as const
         ).map(([key, label]) => {
           const active = tab === key;
@@ -392,7 +501,7 @@ export default function RewardsStore(props: Props) {
 
           {visibleRewards.length === 0 ? (
             <div style="padding:32px 0;font-size:14px;color:var(--ink-muted);">
-              兑换礼品正在筹备上新，日常学习获得的积分与 GX 币长期保留。
+              兑换礼品正在筹备上新，日常学习获得的学分与 GX 币长期保留。
             </div>
           ) : (
             <div style="border-top:1px solid var(--border-hairline);">
@@ -401,7 +510,7 @@ export default function RewardsStore(props: Props) {
                 const soldOut = item.stock === 0;
                 const { gx, pts } = getCostParts(item);
                 const canAfford = props.isLoggedIn && gxBalance >= gx && balance >= pts;
-                const shortageText = gx > gxBalance ? `差 ${gx - gxBalance} GX 币` : `差 ${pts - balance} 分`;
+                const shortageText = gx > gxBalance ? `差 ${Number((gx - gxBalance).toFixed(1))} GX 币` : `差 ${pts - balance} 分`;
                 return (
                   <div
                     key={item.id}
@@ -549,10 +658,10 @@ export default function RewardsStore(props: Props) {
         <div>
           {!props.isLoggedIn ? (
             <p style="margin:0;padding:24px 0;font-size:14px;color:var(--ink-muted);">
-              请先 <a href="/login/?next=/rewards/" style="color:var(--brand);text-decoration:underline;">微信登录</a> 查看积分明细。
+              请先 <a href="/login/?next=/rewards/" style="color:var(--brand);text-decoration:underline;">微信登录</a> 查看学分明细。
             </p>
           ) : ledger.length === 0 ? (
-            <p style="margin:0;padding:24px 0;font-size:14px;color:var(--ink-muted);">暂无积分记录。</p>
+            <p style="margin:0;padding:24px 0;font-size:14px;color:var(--ink-muted);">暂无学分记录。</p>
           ) : (
             <div style="overflow-x:auto;">
               <table style="width:100%;border-collapse:collapse;">
@@ -640,7 +749,7 @@ export default function RewardsStore(props: Props) {
                       <strong style="color:var(--accent-amber);">
                         {formatCostText(getCostParts(activeReward).gx, getCostParts(activeReward).pts)}
                       </strong>{" "}
-                      · 当前可用 <strong>{gxBalance} GX 币</strong> / <strong>{balance} 积分</strong>
+                      · 当前可用 <strong>{gxBalance} GX 币</strong> / <strong>{balance} 学分</strong>
                     </div>
                   </div>
                   <button type="button" class="btn btn-ghost btn-sm" onClick={() => setActiveReward(null)}>

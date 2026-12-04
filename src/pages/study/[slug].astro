@@ -3,6 +3,8 @@ import BaseLayout from "@/layouts/BaseLayout.astro";
 import { checkContentScrapeGuard, contentLimitResponse, userWatermark, watermarkHtml, watermarkText } from "@/lib/security";
 import LearningConceptAssets from "@/components/LearningConceptAssets.astro";
 import ArticleMedia from "@/components/ArticleMedia.astro";
+import ArticleReadingHeader from "@/components/ArticleReadingHeader.astro";
+import ArticleReadAloud from "@/components/ArticleReadAloud.astro";
 import { insertArticleMedia } from "@/lib/article-media";
 import { findRoutedArticle, isRetiredArticleNumber, MINI_ARTICLE_PREVIEW_COUNT, WEB_ARTICLE_PREVIEW_COUNT } from "@/lib/article-routes";
 import { annotateLearningArticle } from "@/lib/learning-concepts";
@@ -24,9 +26,7 @@ if (!article || article.number === null) {
   return new Response(null, { status: 404 });
 }
 
-if (!article.body_html && article.published_url) {
-  return Astro.redirect(article.published_url);
-}
+const originalOnly = !article.body_html && Boolean(article.published_url);
 
 const [siblingsRes, prevNextRes] = await Promise.all([
   db
@@ -69,7 +69,7 @@ const isBookmarked = Boolean(bookmarkedRow);
 const initialViews = viewStatRow?.view_count ?? 0;
 const isGuestLocked = !user && article.number > WEB_ARTICLE_PREVIEW_COUNT;
 const protectedRequest = article.number > MINI_ARTICLE_PREVIEW_COUNT && article.body_html ? Astro.request : undefined;
-const denial = await checkContentScrapeGuard(dbUser, user, "article", article.id, protectedRequest);
+const denial = originalOnly ? null : await checkContentScrapeGuard(dbUser, user, "article", article.id, protectedRequest);
 if (denial) return contentLimitResponse(denial);
 const watermark = await userWatermark(dbUser, user?.id, Astro.locals.runtime.env.SESSION_SECRET);
 const content = isGuestLocked ? null : insertArticleMedia(
@@ -106,19 +106,13 @@ const content = isGuestLocked ? null : insertArticleMedia(
     </aside>
 
     <article class="article-paper">
-      <div class="article-breadcrumb">
-        <a href="/study/">学习笔记</a>
-        <span>/</span>
-        <span>{article.chapter_path}</span>
-      </div>
-
-      <h1 class="article-h1">{article.title}</h1>
+      <ArticleReadingHeader series="study" slug={article.route_slug} chapterPath={article.chapter_path} title={article.title} />
 
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:18px;">
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
           <span class="badge badge-brand mono">第 {article.number} 篇</span>
           {article.reading_time && <span class="badge badge-muted">约 {article.reading_time}</span>}
-          {article.published_url && (
+          {article.published_url && !originalOnly && (
             <a href={article.published_url} target="_blank" rel="noopener noreferrer" class="badge badge-ok">
               公众号原文 ↗
             </a>
@@ -145,17 +139,20 @@ const content = isGuestLocked ? null : insertArticleMedia(
 
       {article.summary && <p class="article-summary">{article.summary}</p>}
 
-      {!content ? (
+      {originalOnly ? (
+        <p><a href={article.published_url} class="btn btn-secondary">阅读公众号原文 ↗</a></p>
+      ) : !content ? (
         <GuestUnlockGate
           nextUrl={`/study/${article.route_slug}/`}
           title={`第 ${article.number} 篇需登录后查看`}
-          desc="未登录访客可免费试看前 5 篇学习笔记，微信免费登录后即可解锁全部 120 篇学习笔记与学习进度同步。"
+          desc="访客可试读前 5 篇学习笔记。微信登录后可查看全部 120 篇笔记并同步学习进度。"
           backHref="/study/"
           backLabel="← 返回学习笔记"
         />
       ) : (
         <>
           <LearningConceptAssets />
+          <ArticleReadAloud />
           <div class="prose" data-learning-content set:html={content.html} />
           <ArticleMedia panels={content.panels} />
 

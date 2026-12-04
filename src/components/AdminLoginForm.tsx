@@ -33,13 +33,13 @@ export default function AdminLoginForm() {
     <form onSubmit={onSubmit} class="card" style="max-width:420px;margin:0 auto;padding:32px 26px;display:grid;gap:16px;">
       <div style="text-align:center;">
         <span class="badge badge-brand" style="margin-bottom:10px;">
-          rkgx.cc 管理后台
+          xxxtxmgls.com 管理后台
         </span>
         <h1 class="serif" style="margin:0 0 6px;font-size:24px;">
           超级管理员登录
         </h1>
         <p style="margin:0;font-size:13px;color:var(--ink-muted);">
-          用于管理全站文档、学员人员与积分兑换系统
+          用于管理全站文档、学伴账号与学分兑换系统
         </p>
       </div>
 
@@ -86,7 +86,7 @@ export default function AdminLoginForm() {
       </button>
 
       <div style="text-align:center;font-size:12.5px;color:var(--ink-muted);">
-        普通学员请前往 <a href="/login/" style="color:var(--brand);text-decoration:underline;">微信扫码登录</a>
+        普通学伴请前往 <a href="/login/" style="color:var(--brand);text-decoration:underline;">微信扫码登录</a>
       </div>
     </form>
   );

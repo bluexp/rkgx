@@ -93,7 +93,7 @@ const review = item.review_json
         <GuestUnlockGate
           nextUrl={`/exams/cases/${item.id}/`}
           title="登录后查看完整案例与参考答案"
-          desc="未登录访客可免费试看前 3 道下午案例题，微信免费登录后即可解锁全部 33 道历年案例分析与草稿同步。"
+          desc="访客可试做前 3 道下午案例题。微信登录后可查看全部 33 道案例并同步草稿。"
           backHref="/exams/cases/"
           backLabel="← 返回案例列表"
         />
@@ -155,7 +155,7 @@ const review = item.review_json
             partsCount={item.parts_count}
             answer={answer}
             learningAnswerHtml={annotateLearningAnswer(answer, item.id)}
-            isLoggedIn={Boolean(Astro.locals.user)}
+            userId={user?.id}
           />
         </>
       )}
