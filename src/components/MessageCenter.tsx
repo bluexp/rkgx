@@ -227,7 +227,7 @@ export default function MessageCenter() {
   return (
     <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:20px;">
       {toast && (
-        <div style="position:fixed;top:76px;right:24px;z-index:70;padding:12px 18px;border-radius:12px;background:var(--brand-solid);color:#fff;font-size:13.5px;font-weight:600;box-shadow:var(--shadow-md);">
+        <div style="position:fixed;top:76px;right:24px;z-index:70;padding:12px 18px;border-radius:12px;background:var(--brand-solid);color:#fff;font-size:0.84375rem;font-weight:600;box-shadow:var(--shadow-md);">
           {toast}
         </div>
       )}
@@ -279,8 +279,8 @@ export default function MessageCenter() {
             </div>
           ) : messages.length === 0 ? (
             <div class="card" style="text-align:center;padding:36px 24px;">
-              <div style="font-size:16px;font-weight:700;margin-bottom:6px;">暂无通知</div>
-              <p style="margin:0 auto;max-width:44ch;font-size:14px;color:var(--ink-muted);">
+              <div style="font-size:1rem;font-weight:700;margin-bottom:6px;">暂无通知</div>
+              <p style="margin:0 auto;max-width:44ch;font-size:0.875rem;color:var(--ink-muted);">
                 更新通知和给你的回复提醒会显示在这里。有疑问可点击右上角「提问 / 反馈」。
               </p>
             </div>
@@ -307,18 +307,18 @@ export default function MessageCenter() {
                       <span class={`badge ${cat.cls}`}>{cat.label}</span>
                       {m.recipient_user_id && <span class="badge badge-muted">发给我的专属信</span>}
                     </div>
-                    <span class="mono" style="font-size:12px;color:var(--ink-muted);">
+                    <span class="mono" style="font-size:0.75rem;color:var(--ink-muted);">
                       {fmtTime(m.created_at)}
                     </span>
                   </div>
 
-                  <h3 style={`margin:0;font-size:16.5px;overflow-wrap:anywhere;font-weight:${!m.is_read ? "700" : "600"};`}>
+                  <h3 style={`margin:0;font-size:1.03125rem;overflow-wrap:anywhere;font-weight:${!m.is_read ? "700" : "600"};`}>
                     {m.title}
                   </h3>
 
                   {expanded ? (
                     <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border-hairline);">
-                      <div style="font-size:14.5px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink-primary);">
+                      <div style="font-size:0.90625rem;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink-primary);">
                         {m.body}
                       </div>
                       {m.link_url && (
@@ -334,7 +334,7 @@ export default function MessageCenter() {
                       )}
                     </div>
                   ) : (
-                    <p style="margin:6px 0 0;font-size:13.5px;color:var(--ink-secondary);white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;">
+                    <p style="margin:6px 0 0;font-size:0.84375rem;color:var(--ink-secondary);white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;">
                       {m.body}
                     </p>
                   )}
@@ -352,7 +352,7 @@ export default function MessageCenter() {
             <div class="card" style="border-color:var(--brand);">
               <form onSubmit={submitTicket} style="display:grid;gap:12px;">
                 <div style="display:flex;justify-content:space-between;align-items:center;">
-                  <h3 class="serif" style="margin:0;font-size:18px;">提问或反馈</h3>
+                  <h3 class="serif" style="margin:0;font-size:1.125rem;">提问或反馈</h3>
                   <button
                     type="button"
                     class="btn btn-ghost btn-sm"
@@ -364,7 +364,7 @@ export default function MessageCenter() {
 
                 <div class="grid-2">
                   <div>
-                    <label style="font-size:12.5px;color:var(--ink-muted);display:block;margin-bottom:4px;">
+                    <label style="font-size:0.78125rem;color:var(--ink-muted);display:block;margin-bottom:4px;">
                       问题类型
                     </label>
                     <select
@@ -380,7 +380,7 @@ export default function MessageCenter() {
                     </select>
                   </div>
                   <div>
-                    <label style="font-size:12.5px;color:var(--ink-muted);display:block;margin-bottom:4px;">
+                    <label style="font-size:0.78125rem;color:var(--ink-muted);display:block;margin-bottom:4px;">
                       相关题号或页码（选填）
                     </label>
                     <input
@@ -394,7 +394,7 @@ export default function MessageCenter() {
                 </div>
 
                 <div>
-                  <label style="font-size:12.5px;color:var(--ink-muted);display:block;margin-bottom:4px;">
+                  <label style="font-size:0.78125rem;color:var(--ink-muted);display:block;margin-bottom:4px;">
                     标题
                   </label>
                   <input
@@ -409,7 +409,7 @@ export default function MessageCenter() {
                 </div>
 
                 <div>
-                  <label style="font-size:12.5px;color:var(--ink-muted);display:block;margin-bottom:4px;">
+                  <label style="font-size:0.78125rem;color:var(--ink-muted);display:block;margin-bottom:4px;">
                     具体内容
                   </label>
                   <textarea
@@ -441,8 +441,8 @@ export default function MessageCenter() {
 
           {tickets.length === 0 ? (
             <div class="card" style="text-align:center;padding:36px 24px;">
-              <div style="font-size:16px;font-weight:700;margin-bottom:6px;">还没有提问记录</div>
-              <p style="margin:0 auto 14px;max-width:44ch;font-size:14px;color:var(--ink-muted);">
+              <div style="font-size:1rem;font-weight:700;margin-bottom:6px;">还没有提问记录</div>
+              <p style="margin:0 auto 14px;max-width:44ch;font-size:0.875rem;color:var(--ink-muted);">
                 遇到题目看不懂、疑似错漏或网站建议，都可以留言。
               </p>
               {!showCreateForm && (
@@ -469,18 +469,18 @@ export default function MessageCenter() {
                         {t.unread_by_user === 1 && <span class="badge badge-err">新回复</span>}
                         <span class={`badge ${st.cls}`}>{st.label}</span>
                         <span class="badge badge-muted">{TKT_CAT[t.category] || t.category}</span>
-                        <span class="mono" style="font-size:12px;color:var(--ink-muted);">
+                        <span class="mono" style="font-size:0.75rem;color:var(--ink-muted);">
                           {t.ticket_no}
                         </span>
                       </div>
-                      <div style="font-size:15.5px;font-weight:700;color:var(--ink-primary);">
+                      <div style="font-size:0.96875rem;font-weight:700;color:var(--ink-primary);">
                         {t.subject}
                       </div>
-                      <div style="font-size:12.5px;color:var(--ink-muted);margin-top:4px;">
+                      <div style="font-size:0.78125rem;color:var(--ink-muted);margin-top:4px;">
                         共 {t.reply_count} 条对话 · 最近更新 {fmtTime(t.updated_at)}
                       </div>
                     </div>
-                    <span style="color:var(--brand);font-size:13.5px;font-weight:600;white-space:nowrap;">
+                    <span style="color:var(--brand);font-size:0.84375rem;font-weight:600;white-space:nowrap;">
                       查看对话 →
                     </span>
                   </article>
@@ -505,13 +505,13 @@ export default function MessageCenter() {
                     {(TKT_STATUS[activeTicket.status] || { label: activeTicket.status }).label}
                   </span>
                   <span class="badge badge-muted">{TKT_CAT[activeTicket.category] || activeTicket.category}</span>
-                  <span class="mono" style="font-size:12px;color:var(--ink-muted);">
+                  <span class="mono" style="font-size:0.75rem;color:var(--ink-muted);">
                     {activeTicket.ticket_no}
                   </span>
                 </div>
-                <h3 class="serif" style="margin:0;font-size:19px;">{activeTicket.subject}</h3>
+                <h3 class="serif" style="margin:0;font-size:1.1875rem;">{activeTicket.subject}</h3>
                 {activeTicket.related_url && (
-                  <div style="font-size:12.5px;color:var(--ink-muted);margin-top:4px;">
+                  <div style="font-size:0.78125rem;color:var(--ink-muted);margin-top:4px;">
                     关联定位：{activeTicket.related_url}
                   </div>
                 )}
@@ -531,7 +531,7 @@ export default function MessageCenter() {
                       isAdmin ? "var(--brand-soft)" : "var(--bg-subtle)"
                     };border:1px solid ${isAdmin ? "var(--brand-ring)" : "var(--border-hairline)"};`}
                   >
-                    <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:6px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.75rem;margin-bottom:6px;">
                       <strong style={`color:${isAdmin ? "var(--brand)" : "var(--ink-primary)"};`}>
                         {isAdmin ? "站长回复" : r.sender_nickname || "我的提问"}
                       </strong>
@@ -539,7 +539,7 @@ export default function MessageCenter() {
                         {fmtTime(r.created_at)}
                       </span>
                     </div>
-                    <div style="font-size:14px;line-height:1.75;white-space:pre-wrap;color:var(--ink-primary);">
+                    <div style="font-size:0.875rem;line-height:1.75;white-space:pre-wrap;color:var(--ink-primary);">
                       {r.body}
                     </div>
                   </div>
@@ -567,7 +567,7 @@ export default function MessageCenter() {
                 </div>
               </form>
             ) : (
-              <div style="margin-top:14px;font-size:13px;color:var(--ink-muted);text-align:center;">
+              <div style="margin-top:14px;font-size:0.8125rem;color:var(--ink-muted);text-align:center;">
                 该工单已完结。如遇新的问题，欢迎随时提交新工单。
               </div>
             )}

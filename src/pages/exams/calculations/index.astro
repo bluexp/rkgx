@@ -28,7 +28,7 @@ const topics = topicsRes.results || [];
   <section class="wrap section-block">
     <div class="section-head">
       <div>
-        <h1 class="serif" style="margin:0;font-size:28px;">计算题 10 大专题</h1>
+        <h1 class="serif" style="margin:0;font-size:1.75rem;">计算题 10 大专题</h1>
         <p class="section-sub">把常考计算题拆成「怎么认题 → 用什么公式 → 分几步算 → 常见坑」</p>
       </div>
       <a href="/exams/" class="btn btn-secondary btn-sm">← 返回题库</a>
@@ -73,11 +73,11 @@ const topics = topicsRes.results || [];
               style="padding:22px 26px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;"
             >
               <div>
-                <h2 class="serif card-title" style="margin:0;font-size:19px;">
+                <h2 class="serif card-title" style="margin:0;font-size:1.1875rem;">
                   <span class="mono" style="margin-right:8px;">{String(t.sort_order).padStart(2, "0")}</span>
                   {t.title}
                 </h2>
-                <p class="card-desc" style="margin:6px 0 0;font-size:13px;">
+                <p class="card-desc" style="margin:6px 0 0;font-size:0.8125rem;">
                   {t.recognition.slice(0, 72)}{t.recognition.length > 72 ? "…" : ""}
                 </p>
               </div>
@@ -89,7 +89,7 @@ const topics = topicsRes.results || [];
         return (
           <article id={`topic-${t.id}`} class="card" style="padding:26px;">
             <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;">
-              <h2 class="serif" style="margin:0;font-size:21px;">
+              <h2 class="serif" style="margin:0;font-size:1.3125rem;">
                 <span class="mono" style="color:var(--brand);margin-right:8px;">{String(t.sort_order).padStart(2, "0")}</span>
                 {t.title}
               </h2>
@@ -100,28 +100,28 @@ const topics = topicsRes.results || [];
               )}
             </div>
 
-            <div style="display:grid;gap:14px;font-size:14.5px;line-height:1.78;">
+            <div style="display:grid;gap:14px;font-size:0.90625rem;line-height:1.78;">
               <div>
                 <strong style="color:var(--brand);">怎么认题：</strong>
                 <span>{t.recognition}</span>
               </div>
 
               <div style="padding:14px 16px;border-radius:12px;background:var(--bg-subtle);border-left:3px solid var(--brand);">
-                <div style="font-weight:700;font-size:13.5px;color:var(--brand);margin-bottom:6px;">常用公式</div>
+                <div style="font-weight:700;font-size:0.84375rem;color:var(--brand);margin-bottom:6px;">常用公式</div>
                 <ul style="margin:0;padding-left:18px;">
-                  {formulas.map((f) => <li class="mono" style="font-size:13.5px;margin-bottom:4px;">{f}</li>)}
+                  {formulas.map((f) => <li class="mono" style="font-size:0.84375rem;margin-bottom:4px;">{f}</li>)}
                 </ul>
               </div>
 
               <div class="grid-2">
                 <div style="padding:14px 16px;border-radius:12px;background:var(--bg-canvas);border:1px solid var(--border-hairline);">
-                  <div style="font-weight:700;font-size:13.5px;margin-bottom:6px;">解题步骤</div>
+                  <div style="font-weight:700;font-size:0.84375rem;margin-bottom:6px;">解题步骤</div>
                   <ol style="margin:0;padding-left:18px;">
                     {steps.map((s) => <li style="margin-bottom:4px;">{s}</li>)}
                   </ol>
                 </div>
                 <div style="padding:14px 16px;border-radius:12px;background:var(--err-soft);border:1px solid rgba(190,18,60,0.16);">
-                  <div style="font-weight:700;font-size:13.5px;color:var(--err);margin-bottom:6px;">容易踩的坑</div>
+                  <div style="font-weight:700;font-size:0.84375rem;color:var(--err);margin-bottom:6px;">容易踩的坑</div>
                   <p style="margin:0;">{t.pitfalls}</p>
                 </div>
               </div>
@@ -142,7 +142,7 @@ const topics = topicsRes.results || [];
 
               {qids.length > 0 && (
                 <div style="padding-top:12px;border-top:1px solid var(--border-hairline);display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-                  <span style="font-size:13px;font-weight:600;color:var(--ink-muted);">配套真题练习：</span>
+                  <span style="font-size:0.8125rem;font-weight:600;color:var(--ink-muted);">配套真题练习：</span>
                   {qids.map((id, idx) => (
                     <a href={`/exams/questions/${id}/`} class="badge badge-brand">练习题 {idx + 1} →</a>
                   ))}

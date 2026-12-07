@@ -1,0 +1,23 @@
+---
+const metrics = [
+  { id: "activeLearners", period: "今日", label: "学习", unit: "人" },
+  { id: "todayReads", period: "今日", label: "阅读", unit: "次" },
+  { id: "todayAnswers", period: "今日", label: "答题", unit: "次" },
+  { id: "totalAnswers", period: "累计", label: "答题", unit: "次" },
+];
+---
+
+<div class="town-activity" role="group" aria-label="全站学习动态">
+  <dl class="town-metrics tabular">
+    {metrics.map(({ id, period, label, unit }) => (
+      <div>
+        <dt aria-label={period + label}><span class:list={{ "town-metric-today": period === "今日" }}>{period}</span>{label}</dt>
+        <dd><strong data-town-metric={id}>—</strong> <span>{unit}</span></dd>
+      </div>
+    ))}
+  </dl>
+  <div class="town-activity-meta">
+    <span data-town-updated>正在获取统计</span>
+    <span data-town-latest hidden></span>
+  </div>
+</div>

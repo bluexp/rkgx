@@ -57,11 +57,11 @@ export default function BookmarkButton({
       class="icon-btn"
       style={
         bookmarked
-          ? "height:30px;padding:0 11px;font-size:12.5px;background:var(--accent-amber-soft);color:var(--accent-amber);border-color:rgba(161,77,28,0.24);font-weight:600;"
-          : "height:30px;padding:0 11px;font-size:12.5px;"
+          ? "height:30px;padding:0 11px;font-size:0.78125rem;background:var(--accent-amber-soft);color:var(--accent-amber);border-color:rgba(161,77,28,0.24);font-weight:600;"
+          : "height:30px;padding:0 11px;font-size:0.78125rem;"
       }
     >
-      <span style="font-size:13.5px;line-height:1;">{bookmarked ? "★" : "☆"}</span>
+      <span style="font-size:0.84375rem;line-height:1;">{bookmarked ? "★" : "☆"}</span>
       <span>{bookmarked ? "已收藏" : "收藏"}</span>
     </button>
   );

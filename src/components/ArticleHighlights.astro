@@ -1,0 +1,151 @@
+---
+import LucideIcon from "./LucideIcon.astro";
+import { HIGHLIGHT_COLORS } from "@/lib/article-highlight-data";
+
+interface Props {
+  html: string;
+  articleId: string;
+  accountId?: string;
+}
+
+const { html, articleId, accountId } = Astro.props;
+---
+
+<article-highlights data-article-id={articleId} data-account-id={accountId}>
+  <div class="highlight-controls" data-highlight-controls hidden>
+    <button type="button" data-highlight-toggle aria-expanded="false" aria-controls="article-highlight-help">
+      <LucideIcon name="highlighter" />
+      划重点
+    </button>
+    <a class="highlight-notes-link" href={`/me/notes/?article=${encodeURIComponent(articleId)}`}>我的笔记</a>
+    <span id="article-highlight-help" hidden>
+      选中正文文字后选择颜色。点按已有标记可编辑。{accountId ? "划线会自动同步到我的笔记。" : "登录后的划线会自动同步到我的笔记。"}
+    </span>
+  </div>
+
+  <div class="prose" data-learning-content data-highlight-body set:html={html} />
+
+  <div class="highlight-palette" data-highlight-palette role="group" aria-label="荧光笔" hidden>
+    {Object.entries(HIGHLIGHT_COLORS).map(([color, label]) => (
+      <button type="button" data-highlight-color={color} aria-label={label} title={label}>
+        <span class="highlight-swatch" data-ink-color={color} aria-hidden="true"></span>
+      </button>
+    ))}
+    <button class="highlight-remove" type="button" data-highlight-remove hidden>移除</button>
+    <button class="highlight-close" type="button" data-highlight-close>关闭</button>
+  </div>
+  <span class="highlight-status" data-highlight-status role="status"></span>
+</article-highlights>
+
+<script>
+  import { ArticleHighlights } from "@/lib/article-highlights";
+  customElements.define("article-highlights", ArticleHighlights);
+</script>
+
+<style>
+  article-highlights { display: block; --highlight-bottom: calc(16px + env(safe-area-inset-bottom)); }
+  @media (max-width: 859px) {
+    article-highlights { --highlight-bottom: calc(var(--tabbar-h) + 12px + env(safe-area-inset-bottom)); }
+  }
+  article-highlights [hidden] { display: none; }
+  [data-ink-color="yellow"], :global(mark[data-ink-color="yellow"]) { --highlighter-ink: #ffe382; }
+  [data-ink-color="green"], :global(mark[data-ink-color="green"]) { --highlighter-ink: #b8ebaa; }
+  [data-ink-color="blue"], :global(mark[data-ink-color="blue"]) { --highlighter-ink: #b5dfff; }
+  [data-ink-color="pink"], :global(mark[data-ink-color="pink"]) { --highlighter-ink: #ffd0e2; }
+  :global(mark[data-article-highlight]) {
+    background: var(--highlighter-ink);
+    color: #20221d;
+    border-radius: .15em;
+    cursor: pointer;
+  }
+  :global([data-theme="dark"] mark[data-article-highlight]) {
+    background: #565039;
+    background: color-mix(in srgb, var(--highlighter-ink) 36%, #141413);
+    color: var(--ink-primary);
+  }
+  .highlight-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .25rem .75rem;
+    border-bottom: 1px solid var(--border-hairline);
+    margin-bottom: .75rem;
+    color: var(--ink-secondary);
+    font-size: .875rem;
+  }
+  .highlight-controls button, .highlight-palette button {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  .highlight-controls button {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    min-height: 44px;
+    color: var(--brand);
+    font-weight: 700;
+  }
+  .highlight-notes-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin-inline-start: auto;
+    padding-inline: .25rem;
+    color: var(--brand);
+    font-weight: 700;
+  }
+  #article-highlight-help { flex-basis: 100%; padding-bottom: .5rem; }
+  .highlight-palette {
+    position: fixed;
+    z-index: 121;
+    left: var(--highlight-view-center, 50%);
+    top: calc(var(--highlight-view-bottom, 100vh) - var(--highlight-bottom));
+    transform: translate(-50%, -100%);
+    display: flex;
+    align-items: center;
+    max-width: calc(100vw - 16px);
+    padding: .15rem .4rem;
+    border: 1px solid var(--border-strong);
+    border-radius: .55rem;
+    background: var(--bg-surface);
+    color: var(--ink-primary);
+    box-shadow: var(--shadow-md);
+    font-size: .875rem;
+  }
+  .highlight-palette button {
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+    min-height: 44px;
+    white-space: nowrap;
+  }
+  .highlight-palette button:hover { background: var(--bg-subtle); }
+  .highlight-palette .highlight-remove { color: var(--err); }
+  .highlight-swatch {
+    display: block;
+    width: 20px;
+    height: 20px;
+    border: 1px solid rgba(20, 20, 19, .22);
+    border-radius: 50%;
+    background: var(--highlighter-ink);
+  }
+  [aria-pressed="true"] .highlight-swatch { outline: 2px solid var(--brand); outline-offset: 2px; }
+  .highlight-status {
+    position: fixed;
+    z-index: 122;
+    left: var(--highlight-view-center, 50%);
+    top: calc(var(--highlight-view-bottom, 100vh) - var(--highlight-bottom) - 58px);
+    transform: translate(-50%, -100%);
+    padding: .4rem .7rem;
+    border: 1px solid var(--border-hairline);
+    border-radius: .35rem;
+    background: var(--bg-surface);
+    color: var(--ink-primary);
+    font-size: .875rem;
+  }
+  .highlight-status:empty { padding: 0; border: 0; }
+</style>

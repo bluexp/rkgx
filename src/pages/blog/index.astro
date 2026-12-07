@@ -1,5 +1,7 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
+import LucideIcon from "@/components/LucideIcon.astro";
+import { blogCovers } from "@/lib/blog-covers";
 
 const db = Astro.locals.runtime.env.DB_CONTENT;
 const postsRes = await db
@@ -12,26 +14,61 @@ const posts = postsRes.results || [];
   <section class="wrap section-block">
     <div class="section-head">
       <div>
-        <h1 class="serif" style="margin:0;font-size:28px;">博客</h1>
+        <h1 class="serif" style="margin:0;font-size:1.75rem;">博客</h1>
         <p class="section-sub">本站相关的更新记录、校读手记与备考经验</p>
       </div>
+      <a class="growth-entry" href="/blog/growth/">大事记 <LucideIcon name="chevron-right" size={16} /></a>
     </div>
 
-    <div class="grid-2">
-      {posts.map((p) => (
-        <a href={`/blog/${p.slug}/`} class="card card-link">
-          <div class="card-kicker">
-            <span class="mono">{p.published_date}</span>
-            <span>{p.reading_time}</span>
-          </div>
-          <h2 class="card-title" style="font-size:19px;">{p.title}</h2>
-          <p class="card-desc">{p.summary}</p>
-          <div class="card-foot">
-            <span></span>
-            <span style="color:var(--brand);font-weight:600;">阅读全文 →</span>
-          </div>
-        </a>
-      ))}
-    </div>
+    <ul class="blog-list" role="list">
+      {posts.map((post, index) => {
+        const cover = blogCovers[post.slug];
+        return (
+          <li>
+            <a href={`/blog/${post.slug}/`} class="blog-row">
+              <div class="blog-copy">
+                <div class="blog-meta">
+                  {post.published_date && <time datetime={post.published_date} class="tabular">{post.published_date}</time>}
+                  {post.reading_time && <span>{post.reading_time}</span>}
+                </div>
+                <h2>{post.title}</h2>
+                {post.summary && <p>{post.summary}</p>}
+              </div>
+              {cover && <img class="blog-thumbnail" src={cover.src} alt="" width="160" height="90" loading={index === 0 ? "eager" : "lazy"} decoding="async" />}
+              <LucideIcon name="chevron-right" size={16} />
+            </a>
+          </li>
+        );
+      })}
+    </ul>
   </section>
 </BaseLayout>
+
+<style>
+  .growth-entry {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 36px;
+    color: var(--brand);
+    font-weight: 700;
+  }
+  .growth-entry:hover { text-decoration: underline; text-underline-offset: 4px; }
+  .blog-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border-hairline); }
+  .blog-row {
+    display: flex;
+    align-items: center;
+    gap: clamp(8px, 2vw, 20px);
+    padding: 20px 0;
+    border-bottom: 1px solid var(--border-hairline);
+    color: var(--ink-primary);
+    text-decoration: none;
+  }
+  .blog-copy { flex: 1; min-width: 0; }
+  .blog-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--ink-secondary); font-size: 0.8125rem; }
+  .blog-copy h2 { margin: 5px 0 0; font-size: clamp(1rem, 2vw, 1.1875rem); }
+  .blog-copy p { margin: 5px 0 0; color: var(--ink-secondary); font-size: 0.875rem; line-height: 1.6; }
+  .blog-thumbnail { display: block; width: clamp(84px, 21vw, 160px); height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius-sm); }
+  .blog-row > :global(.ui-ic) { flex: none; color: var(--ink-secondary); }
+  .blog-row:is(:hover, :focus-visible) h2 { color: var(--brand); text-decoration: underline; text-underline-offset: 4px; }
+</style>

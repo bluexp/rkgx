@@ -1,0 +1,77 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import LucideIcon from "@/components/LucideIcon.astro";
+import StudyTown from "@/components/labs/StudyTown.astro";
+import CalculationLabs from "@/components/labs/CalculationLabs.astro";
+
+const feedback = "/messages/?new=1";
+const feedbackHref = Astro.locals.user ? feedback : `/login/?next=${encodeURIComponent(feedback)}`;
+---
+
+<BaseLayout
+  title="Labs 实验室"
+  description="逛学伴小镇，看高项学习动态，试做关键路径、挣值和案例分析实验。"
+  activeNav="labs"
+  wrapMobileHeader={Boolean(Astro.locals.user)}
+>
+  <div class="wrap labs">
+    <StudyTown />
+
+    <section class="labs-section" aria-labelledby="practice-title">
+      <div class="labs-section-header">
+        <h2 id="practice-title">学习实验</h2>
+      </div>
+      <CalculationLabs />
+      <details class="labs-experiment">
+        <summary>
+          <span><strong>案例变更控制</strong><span>先写出处理步骤，再对照参考要点。</span></span>
+          <LucideIcon name="chevron-right" size={18} />
+        </summary>
+        <div class="labs-experiment-body">
+          <p>某系统上线前两周，客户要求临时增加一项报表。开发组估计需多花 5 天，且会挤占系统测试。客户希望团队当天开工。</p>
+          <label for="change-draft">作为项目经理，你会怎样处理？</label>
+          <textarea id="change-draft" rows="4" autocomplete="off"></textarea>
+          <details class="labs-answer">
+            <summary>展开参考要点</summary>
+            <ol>
+              <li>登记变更请求，明确新增报表的需求、收益与验收标准。</li>
+              <li>会同团队评估范围、工期、成本、测试质量和风险，提出延后上线或分期交付等备选方案。</li>
+              <li>按项目变更控制流程交给有权审批方决策，记录并通知相关方。</li>
+              <li>获批后更新受影响的基准及相关计划，组织实施、测试和验收。未获批则按已批准的范围继续。</li>
+            </ol>
+          </details>
+          <a class="labs-link" href="/exams/cases/">去做案例真题 <LucideIcon name="chevron-right" size={14} /></a>
+        </div>
+      </details>
+    </section>
+    <p class="labs-feedback"><a class="labs-link" href={feedbackHref}>提交实验反馈 <LucideIcon name="chevron-right" size={14} /></a></p>
+  </div>
+</BaseLayout>
+
+<style is:global>
+  .labs { padding-block: clamp(8px, 1.5vw, 16px) 48px; }
+  .labs-section { border-block-start: 1px solid var(--border-hairline); padding-block-start: clamp(18px, 4vw, 30px); }
+  .study-town + .labs-section { margin-block-start: clamp(26px, 4vw, 48px); }
+  .labs-section-header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px 16px; margin-block-end: 16px; }
+  .labs-section-header h2 { margin: 0; font-size: clamp(1.35rem, 3vw, 1.9rem); line-height: 1.3; }
+  .labs #town { scroll-margin-top: calc(var(--site-header-height) + 14px); }
+  .labs-link { display: inline-flex; align-items: center; min-height: 32px; gap: 3px; color: var(--brand); font-weight: 650; }
+  .labs-link:hover { text-decoration: underline; text-underline-offset: .2em; }
+  .labs-experiment { border-block-end: 1px solid var(--border-hairline); }
+  .labs-experiment > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-block: 18px; cursor: pointer; }
+  .labs-experiment > summary::-webkit-details-marker { display: none; }
+  .labs-experiment > summary:hover strong, .labs-experiment[open] > summary strong { color: var(--brand); }
+  .labs-experiment[open] > summary > .ui-ic { transform: rotate(90deg); }
+  .labs-experiment > summary strong { font-size: 1.0625rem; }
+  .labs-experiment > summary span span { display: block; color: var(--ink-secondary); font-size: .9rem; }
+  .labs-experiment > summary .ui-ic { flex: none; color: var(--ink-muted); }
+  .labs-experiment-body { max-width: 760px; padding-block-end: 20px; }
+  .labs-experiment-body > p { margin-block: 0 12px; }
+  .labs-experiment-body > label { display: block; font-weight: 650; }
+  .labs-experiment textarea { width: 100%; display: block; margin-block: 8px 12px; padding: 10px; background: var(--bg-surface); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); resize: vertical; }
+  .labs-answer { margin-block: 10px; }
+  .labs-answer summary { cursor: pointer; font-weight: 650; }
+  .labs-answer li { margin-block: 5px; }
+  .labs-feedback { margin-block: 18px 0; }
+  @media (prefers-reduced-motion: reduce) { html:has(.labs) { scroll-behavior: auto; } }
+</style>

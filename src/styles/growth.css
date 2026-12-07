@@ -12,7 +12,7 @@
   min-height: 32px;
   color: var(--brand);
   font-weight: 650;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .growth-back .ui-ic { transform: rotate(180deg); }
@@ -23,7 +23,7 @@
 .growth-header h1 {
   margin: 0;
   color: var(--ink-primary);
-  font-size: clamp(34px, 5vw, 48px);
+  font-size: clamp(2.125rem, calc(5vw * var(--font-scale)), 3rem);
   line-height: 1.18;
   font-weight: 800;
 }
@@ -47,7 +47,7 @@
 .growth-section { margin-top: clamp(32px, 6vw, 52px); }
 .growth-section h2 {
   margin: 0 0 10px;
-  font-size: 22px;
+  font-size: 1.375rem;
   line-height: 1.35;
 }
 
@@ -66,18 +66,18 @@
   gap: 5px;
 }
 
-.growth-metric dt { color: var(--ink-secondary); font-size: 13px; }
+.growth-metric dt { color: var(--ink-secondary); font-size: 0.8125rem; }
 .growth-metric dd {
   order: -1;
   margin: 0;
-  font-size: clamp(28px, 4vw, 38px);
+  font-size: clamp(1.75rem, calc(4vw * var(--font-scale)), 2.375rem);
   font-weight: 800;
   line-height: 1.08;
   font-variant-numeric: tabular-nums;
 }
 
 .growth-highlight dd { color: var(--brand); }
-.growth-note { margin-top: 9px; font-size: 13px; }
+.growth-note { margin-top: 9px; font-size: 0.8125rem; }
 .growth-rows { list-style: none; margin: 0; padding: 0; }
 .growth-row {
   display: grid;
@@ -90,7 +90,7 @@
 .growth-row:last-child { border-bottom: 1px solid var(--border-hairline); }
 .growth-date {
   color: var(--ink-secondary);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
 }
 

@@ -1,6 +1,7 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
 import { POINTS_PER_GX } from "@/lib/gx-exchange";
+import { GX_DAILY_POINTS_PER_COIN, GX_DAILY_TOP_N } from "@/lib/gx-coins";
 import { GX_PUBLICATIONS } from "@/lib/gx-publication-options";
 
 const rules = [
@@ -55,7 +56,7 @@ const rules = [
       <h2>GX 币发放与用途</h2>
       <p>在<a href="/me/referrals/">好友推荐</a>分享你的学号或邀请链接，把网站推荐给好友。每有一位好友确认绑定，推荐人立即获得 <strong>0.1 GX</strong>，可在商城的「GX 币明细」查看。</p>
       <p>
-        系统每天凌晨 <strong>01:00</strong> 自动结算前一日学分，<strong>当日学分超过 500 且排名前 5</strong>的学伴，每人自动获赠 <strong>1 枚 GX 币</strong>（同时发送站内信通知）。GX 币与学分均长期有效，可用于商城兑换资料或礼品。
+        系统每天 <strong>01:00（北京时间）</strong> 向前一日学分榜<strong>前 {GX_DAILY_TOP_N} 名</strong>发放奖励。每 <strong>{GX_DAILY_POINTS_PER_COIN} 学分折合 1 GX 币</strong>，四舍五入到 0.1 GX 币。奖励到账后会发送站内信。GX 币与学分均长期有效，可用于商城兑换资料或礼品。
       </p>
     </div>
 
@@ -91,7 +92,7 @@ const rules = [
 
   .rules-back {
     margin-bottom: 16px;
-    font-size: 13.5px;
+    font-size: 0.84375rem;
     color: var(--ink-muted);
   }
 
@@ -101,7 +102,7 @@ const rules = [
 
   .rules-title {
     margin: 0;
-    font-size: clamp(24px, 3vw, 30px);
+    font-size: clamp(1.5rem, calc(3vw * var(--font-scale)), 1.875rem);
     font-weight: 800;
     letter-spacing: -0.02em;
     color: var(--ink-primary);
@@ -121,14 +122,14 @@ const rules = [
 
   .rules-block h2 {
     margin: 0 0 10px;
-    font-size: 16px;
+    font-size: 1rem;
     font-weight: 700;
     color: var(--ink-primary);
   }
 
   .rules-block p {
     margin: 0;
-    font-size: 14.5px;
+    font-size: 0.90625rem;
     line-height: 1.75;
     color: var(--ink-secondary);
   }
@@ -156,19 +157,19 @@ const rules = [
   }
 
   .rules-row-main strong {
-    font-size: 14.5px;
+    font-size: 0.90625rem;
     font-weight: 600;
     color: var(--ink-primary);
   }
 
   .rules-row-main span {
-    font-size: 12.5px;
+    font-size: 0.78125rem;
     color: var(--ink-muted);
     margin-top: 2px;
   }
 
   .rules-row-val {
-    font-size: 14px;
+    font-size: 0.875rem;
     font-weight: 700;
     color: var(--accent-amber);
     white-space: nowrap;

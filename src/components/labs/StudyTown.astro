@@ -1,0 +1,252 @@
+---
+import { TOWN_PAGE_SIZE } from "@/lib/study-town";
+import LucideIcon from "@/components/LucideIcon.astro";
+import TownActivity from "./TownActivity.astro";
+import TownAnimals from "./TownAnimals.astro";
+import TownFigure from "./TownFigure.astro";
+import TownGuide from "./TownGuide.astro";
+import TownGuidePeople from "./TownGuidePeople.astro";
+import { guideScene, guideSceneIndex, studyDesks, townScenes } from "./town-scenes";
+import "./study-town.css";
+
+interface Props {
+  placement?: "labs" | "guest-home" | "member-home";
+}
+
+const { placement = "labs" } = Astro.props;
+const home = placement !== "labs";
+const guestHome = placement === "guest-home";
+const user = Astro.locals.user;
+const rememberScene = placement === "member-home";
+const signIn = `/login/?next=${encodeURIComponent("/labs/#town")}`;
+const actorSlots = Array.from({ length: TOWN_PAGE_SIZE });
+const scenes = guestHome ? [...townScenes, guideScene] : townScenes;
+let initialSceneIndex = 0;
+if (guestHome) initialSceneIndex = guideSceneIndex;
+else if (rememberScene) initialSceneIndex = Math.floor(Math.random() * townScenes.length);
+const initialScene = guestHome ? guideScene : townScenes[initialSceneIndex];
+const initialRoom = "room" in initialScene ? initialScene.room : undefined;
+const initialSceneSrc = `/media/labs/${initialScene.image}`;
+---
+
+<section id="town" class:list={["study-town", home && "wrap home-study-town"]} aria-labelledby="town-title" data-town data-town-initial-scene={initialSceneIndex} data-town-remember-scene={rememberScene || undefined} data-town-viewer={user?.id}>
+  <div class="town-map-shell" data-room={initialRoom} data-town-active-scene={initialSceneIndex}>
+    <div class="town-map-heading">
+      <div class="town-heading-title">
+        <h1 id="town-title">学伴小镇</h1>
+        <p class="tabular" data-town-population aria-live="polite">24 小时活跃 · —</p>
+      </div>
+      <details class="town-scene-picker" data-town-picker>
+        <summary aria-label="切换小镇场景">
+          <span data-town-scene-name>{initialScene.name}</span><LucideIcon name="chevron-down" size={15} />
+        </summary>
+        <div class="town-scene-controls" role="group" aria-label="选择小镇">
+          {scenes.map((scene, index) => (
+            <button type="button" data-town-scene={index} aria-pressed={index === initialSceneIndex}>
+              <span>{scene.name}</span>
+              {index !== guideSceneIndex && <span class="town-scene-count tabular" data-town-scene-count hidden></span>}
+            </button>
+          ))}
+        </div>
+      </details>
+      {!guestHome && <TownActivity />}
+    </div>
+    <div class="town-viewport" role="region" aria-label={`${initialScene.name}地图`}>
+      <div class="town-camera" style={guestHome ? { "--town-guide-art": `url(${initialSceneSrc})` } : undefined}>
+        <img class="town-scenery" src={rememberScene ? undefined : initialSceneSrc} width="1680" height="945" alt="" fetchpriority="high" decoding="async" data-town-scenery />
+        {rememberScene && <noscript><img class="town-scenery" src={initialSceneSrc} width="1680" height="945" alt="" /></noscript>}
+        {guestHome && (
+          <>
+            <TownGuide><TownActivity /></TownGuide>
+            <TownGuidePeople />
+          </>
+        )}
+        <div class="town-ground">
+          <div class="town-study-signal" data-town-signal aria-hidden="true"></div>
+          <div class="town-desks" aria-hidden="true">
+            {studyDesks.map(({ x, y }) => <span class="town-desk" style={{ "--left": `${x}%`, "--top": `${y}%` }}></span>)}
+          </div>
+          {actorSlots.map(() => (
+            <button type="button" class="town-resident" data-town-resident aria-controls="town-member-profile" hidden disabled>
+              <TownFigure />
+              <span class="town-resident-name" aria-hidden="true" hidden></span>
+              <span class="town-resident-mark town-mark-shared" aria-hidden="true"><LucideIcon name="book-open" size={12} /></span>
+              <span class="town-resident-mark town-mark-paired" aria-hidden="true"><LucideIcon name="users" size={12} /></span>
+            </button>
+          ))}
+        </div>
+        <TownAnimals />
+      </div>
+    </div>
+    <section class="town-member-profile" id="town-member-profile" aria-labelledby="town-resident-name" hidden>
+      <div class="town-profile-scroll">
+        <header class="town-profile-head">
+          <span class="town-profile-avatar" aria-hidden="true">
+            <span data-resident-initial></span><LucideIcon name="user" size={19} />
+            <img alt="" width="40" height="40" data-resident-avatar hidden />
+          </span>
+          <h3 id="town-resident-name" tabindex="-1" data-resident-name></h3>
+          <button type="button" class="town-profile-close" aria-label="收起" title="收起资料气泡" data-resident-close><LucideIcon name="x" size={18} /></button>
+        </header>
+        <div class="town-member-recent">
+          <LucideIcon name="history" size={16} />
+          <span data-resident-recent></span><strong data-resident-activity></strong>
+        </div>
+        <div class="town-profile-actions">
+          <button type="button" class="btn btn-primary btn-sm" data-resident-follow hidden>关注</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-resident-pair hidden>申请做搭子</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-resident-edit hidden>补充我的资料</button>
+          <a class="town-link" href="/me/partners/" data-resident-partnership hidden></a>
+        </div>
+        <div class="town-profile-tools">
+          <button type="button" class="town-text-button town-details-button" aria-expanded="false" aria-controls="town-resident-details" data-resident-details>
+            <span data-resident-details-label>查看详情</span><LucideIcon name="chevron-down" size={14} />
+          </button>
+          <a class="town-link" href="/me/partners/#followed-partners" data-resident-following hidden>我的关注</a>
+        </div>
+        <div class="town-member-progress" id="town-resident-details" hidden>
+          <p data-resident-activities></p>
+          <p data-resident-exam hidden></p>
+          <p class="town-member-bio" data-resident-bio hidden></p>
+          <dl class="tabular" data-resident-counts hidden>
+            <div><dt>完读</dt><dd><strong data-resident-reads></strong> 篇</dd></div>
+            <div><dt>答题</dt><dd><strong data-resident-answers></strong> 次</dd></div>
+          </dl>
+        </div>
+        <p class="town-form-status" data-resident-availability hidden></p>
+        <p class="town-form-status" role="status" data-resident-message hidden></p>
+      </div>
+    </section>
+  </div>
+
+  <div class="town-roster">
+    {user && <button class="town-text-button town-find-self" type="button" data-town-find-self>找自己</button>}
+    <p data-roster-status role="status">正在查找活跃学伴。</p>
+    <a class="town-link" data-town-signin href={signIn} hidden={Boolean(user)}>登录查看学伴昵称</a>
+    <nav class="town-pages" aria-label="小镇批次" data-town-pages hidden>
+      <button type="button" class="town-text-button" data-town-prev>上一批</button>
+      <span class="tabular" data-town-page></span>
+      <button type="button" class="town-text-button" data-town-next>下一批</button>
+    </nav>
+    <button class="town-text-button town-pause" type="button" data-town-pause hidden>暂停动画</button>
+  </div>
+  <p class="town-form-status" data-town-find-status role="status" hidden></p>
+  <noscript>启用 JavaScript 后即可切换场景并查看学伴动态。</noscript>
+  {user && (
+    <div class="town-legend">
+      <span><LucideIcon name="book-open" size={14} /> 公开详细资料</span>
+      <span><LucideIcon name="users" size={14} /> 已有搭子</span>
+    </div>
+  )}
+  <p class="town-note">点小人查看资料和学习动态。每 5 分钟刷新。</p>
+  {user && (
+    <details class="town-settings" data-town-settings hidden>
+      <summary>我的小镇资料</summary>
+      <form method="post" data-town-settings-form>
+        <label class="town-sharing">
+          <input type="checkbox" name="sharing" /> 向已登录学伴公开我的头像、简介、备考考期和学习统计
+        </label>
+        <label for="town-bio">简介（选填，最多 120 字）</label>
+        <textarea id="town-bio" name="bio" maxlength="120" rows="3"></textarea>
+        <p class="town-settings-visibility" data-town-discoverable hidden>开启小镇展示前，请先在<a class="town-link" href="/me/profile/#number-visibility">个人资料</a>中开启学号搜索。</p>
+        <div class="town-follow-row">
+          <button type="submit" class="btn btn-secondary btn-sm">保存小镇资料</button>
+          <p class="town-form-status" role="status" data-town-settings-status hidden></p>
+        </div>
+      </form>
+    </details>
+  )}
+</section>
+
+<script>
+  import { connectTownResidents, TOWN_REFRESH_MS } from "./town-residents";
+
+  function initializeStudyTown(town: HTMLElement) {
+    const pause = town.querySelector<HTMLButtonElement>("[data-town-pause]")!;
+    const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+    const setPaused = (paused: boolean) => {
+      town.dataset.paused = String(paused);
+      pause.textContent = paused ? "播放动画" : "暂停动画";
+    };
+    setPaused(reducedMotion.matches);
+    reducedMotion.addEventListener("change", () => setPaused(reducedMotion.matches));
+    pause.addEventListener("click", () => setPaused(town.dataset.paused !== "true"));
+    pause.hidden = false;
+    connectTownResidents(town, town.dataset.townViewer);
+
+    const updated = town.querySelector<HTMLElement>("[data-town-updated]")!;
+    const latest = town.querySelector<HTMLElement>("[data-town-latest]")!;
+    const signal = town.querySelector<HTMLElement>("[data-town-signal]")!;
+    const metrics = Array.from(town.querySelectorAll<HTMLElement>("[data-town-metric]"));
+    const number = new Intl.NumberFormat("zh-CN");
+    const clock = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    const actions = new Map([
+      ["study", "有学伴在读学习笔记"], ["notes", "有学伴在读教材改写版"],
+      ["answer", "有学伴完成了一次答题"], ["review", "有学伴通过了错题复测"],
+    ]);
+    let busy = false;
+    let lastSnapshot = 0;
+    let lastChecked = 0;
+    let lastEvent: string | null = null;
+    let highlightTimer: number | undefined;
+
+    async function refresh() {
+      if (busy || document.hidden) return;
+      busy = true;
+      lastChecked = Date.now();
+      try {
+        const response = await fetch("/api/v1/home-learning-activity", {
+          cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(8000),
+        });
+        if (!response.ok) throw new Error("Unavailable");
+        const snapshot = await response.json();
+        const generatedAt = snapshot?.generatedAt;
+        if (!Number.isSafeInteger(generatedAt) || generatedAt <= 0 || generatedAt > Date.now() / 1000 + 120 || metrics.some(({ dataset }) => {
+          const value = snapshot[dataset.townMetric!];
+          return !Number.isSafeInteger(value) || value < 0;
+        })) throw new Error("Invalid activity snapshot");
+        if (generatedAt < lastSnapshot) return;
+        const isStale = Date.now() - generatedAt * 1000 > 5 * 60_000;
+        if (isStale && lastSnapshot === 0) {
+          updated.textContent = "统计暂未更新";
+          return;
+        }
+        metrics.forEach((metric) => {
+          metric.textContent = number.format(snapshot[metric.dataset.townMetric!]);
+        });
+        updated.textContent = `${clock.format(generatedAt * 1000)} 更新${isStale ? " · 更新延迟" : ""}`;
+        const events: { kind: string; minute: number }[] = Array.isArray(snapshot.recent) ? snapshot.recent : [];
+        const event = events.find((item) => {
+          const age = generatedAt - item?.minute * 60;
+          return actions.has(item?.kind) && Number.isSafeInteger(item?.minute) && age >= 0 && age < 30 * 60;
+        });
+        latest.hidden = isStale || !event;
+        if (event && !isStale) {
+          const eventKey = `${event.kind}:${event.minute}`;
+          latest.textContent = `${clock.format(event.minute * 60_000)} · ${actions.get(event.kind)}`;
+          if (eventKey !== lastEvent) {
+            signal.classList.add("is-active");
+            window.clearTimeout(highlightTimer);
+            highlightTimer = window.setTimeout(() => signal.classList.remove("is-active"), 4200);
+          }
+          lastEvent = eventKey;
+        }
+        lastSnapshot = generatedAt;
+      } catch {
+        updated.textContent = lastSnapshot ? `${clock.format(lastSnapshot * 1000)} 更新 · 正在重试` : "统计暂未连接";
+        latest.hidden = true;
+      } finally {
+        busy = false;
+      }
+    }
+
+    void refresh();
+    window.setInterval(refresh, TOWN_REFRESH_MS);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && Date.now() - lastChecked >= TOWN_REFRESH_MS) void refresh();
+    });
+  }
+
+  const town = document.querySelector<HTMLElement>("[data-town]");
+  if (town) initializeStudyTown(town);
+</script>

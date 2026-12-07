@@ -76,7 +76,7 @@ export default function CaseWorkspace({ caseId, partsCount, answer, learningAnsw
     <section style="margin-top:24px;display:grid;gap:16px;">
       <div class="card">
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:14px;">
-          <h2 style="margin:0;font-size:17px;">我的答题草稿</h2>
+          <h2 style="margin:0;font-size:1.0625rem;">我的答题草稿</h2>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
             {pointsMsg && <span class="badge badge-amber">{pointsMsg}</span>}
             <span class="badge badge-muted">
@@ -96,7 +96,7 @@ export default function CaseWorkspace({ caseId, partsCount, answer, learningAnsw
             <div key={p}>
               <label
                 for={`part-${p}`}
-                style="display:block;font-size:13.5px;font-weight:600;color:var(--ink-secondary);margin-bottom:6px;"
+                style="display:block;font-size:0.84375rem;font-weight:600;color:var(--ink-secondary);margin-bottom:6px;"
               >
                 问题 {p}
               </label>
@@ -130,12 +130,12 @@ export default function CaseWorkspace({ caseId, partsCount, answer, learningAnsw
 
       {showAnswer && (
         <div class="card" style="background:var(--bg-subtle);border-color:var(--brand);">
-          <h3 style="margin:0 0 12px;font-size:16px;color:var(--brand);">参考答案与解析</h3>
+          <h3 style="margin:0 0 12px;font-size:1rem;color:var(--brand);">参考答案与解析</h3>
           {learningAnswerHtml ? (
-            <div data-learning-content style="white-space:pre-line;font-size:14.5px;line-height:1.85;color:var(--ink-primary);"
+            <div data-learning-content style="white-space:pre-line;font-size:0.90625rem;line-height:1.85;color:var(--ink-primary);"
               dangerouslySetInnerHTML={{ __html: learningAnswerHtml }} />
           ) : (
-            <div style="white-space:pre-line;font-size:14.5px;line-height:1.85;color:var(--ink-primary);">{answer}</div>
+            <div style="white-space:pre-line;font-size:0.90625rem;line-height:1.85;color:var(--ink-primary);">{answer}</div>
           )}
         </div>
       )}

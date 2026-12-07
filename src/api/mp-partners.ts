@@ -7,7 +7,7 @@ import { beijingDate } from "@/lib/points";
 import { checkRateLimit } from "@/lib/security";
 import { formatStudentNumber, parseStudentNumber } from "@/lib/student-number";
 import {
-  STUDY_PARTNER_DETAILS_COST, endStudyPartnership, findStudyPartner, followStudyPartner, likeStudyPartner,
+  STUDY_PARTNER_DETAILS_COST, STUDY_PARTNER_FOLLOW_COST, endStudyPartnership, findStudyPartner, followStudyPartner, likeStudyPartner,
   listFollowedStudyPartners, listStudyPartners, readStudyPartnerProgress, requestStudyPartner,
   respondToStudyPartner, unfollowStudyPartner, unlockStudyPartnerDetails,
   type StudyPartnerIdentity, type StudyPartnerProfile,
@@ -56,6 +56,7 @@ mpPartnersApp.get("/", async (c) => {
     return c.json({ accountId: user.id, candidate: {
       ...identity(candidate), status: candidate.status, outgoing: Boolean(candidate.outgoing),
       paired: Boolean(candidate.paired), followed: Boolean(candidate.is_followed),
+      followCost: candidate.follow_cost_due ? STUDY_PARTNER_FOLLOW_COST : 0,
       hasDetails: Boolean(candidate.has_details),
       details: candidate.details_unlocked || candidate.status === "accepted" ? details(candidate) : null,
     } });
@@ -119,8 +120,13 @@ mpPartnersApp.post("/", async (c) => {
       if (!await checkRateLimit(db, `study-partner-lookup:${user.id}`, 60, 3600)) {
         return c.json({ message: "操作频率过高，请稍后再试。" }, 429);
       }
-      saved = input.action === "follow" ? await followStudyPartner(db, user.id, number)
-        : await unlockStudyPartnerDetails(db, user.id, number, today);
+      if (input.action === "follow") {
+        const follow = await followStudyPartner(db, user.id, number);
+        if (follow.ok) return c.json(follow);
+        return c.json({ message: follow.reason === "insufficient_points"
+          ? `学分不足，首次关注需要 ${STUDY_PARTNER_FOLLOW_COST} 学分。` : "当前无法关注，请刷新后重试。" }, 409);
+      }
+      saved = await unlockStudyPartnerDetails(db, user.id, number, today);
     }
   } else {
     switch (input.action) {

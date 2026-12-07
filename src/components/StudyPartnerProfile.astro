@@ -49,13 +49,13 @@ const IdentityRow = expandable ? "summary" : "div";
   .identity-row { display: flex; gap: 12px; align-items: center; }
   .identity { min-width: 0; overflow-wrap: anywhere; }
   .name { display: inline-flex; align-items: center; gap: 4px; }
-  .detail { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 2px; color: var(--ink-muted); font-size: 13px; }
+  .detail { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 2px; color: var(--ink-muted); font-size: 0.8125rem; }
   summary.identity-row { width: fit-content; max-width: 100%; cursor: pointer; list-style: none; }
   summary.identity-row::-webkit-details-marker { display: none; }
   summary.identity-row:is(:hover, :focus-visible) .name { color: var(--brand); }
   .chevron { display: inline-grid; flex: none; color: var(--brand); }
   details[open] .chevron { transform: rotate(90deg); }
-  .visible-profile { margin: 10px 0 0 54px; color: var(--ink-muted); font-size: 13px; }
+  .visible-profile { margin: 10px 0 0 54px; color: var(--ink-muted); font-size: 0.8125rem; }
   dl.visible-profile { display: flex; flex-wrap: wrap; gap: 8px 16px; }
   dl.visible-profile > div { display: flex; flex-wrap: wrap; gap: 0 5px; }
   .visible-profile dd { margin: 0; color: var(--ink-primary); }

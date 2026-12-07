@@ -1,0 +1,168 @@
+---
+import LucideIcon from "./LucideIcon.astro";
+
+interface Props {
+  storageKey: string;
+}
+
+const { storageKey } = Astro.props;
+---
+
+<button
+  id="font-size-toggle"
+  type="button"
+  class="icon-btn"
+  aria-label="调整字号"
+  aria-haspopup="dialog"
+  aria-controls="font-size-dialog"
+  title="调整字号"
+  hidden
+>
+  <LucideIcon name="type" size={17} />
+</button>
+
+<dialog id="font-size-dialog" aria-labelledby="font-size-heading" data-storage-key={storageKey} data-dialog-drag>
+  <header class="font-size-heading" data-dialog-drag-handle>
+    <h2 id="font-size-heading">字体大小</h2>
+    <form method="dialog">
+      <button type="submit" class="font-size-close" aria-label="关闭字号设置" title="关闭">
+        <LucideIcon name="x" size={16} />
+      </button>
+    </form>
+  </header>
+  <div class="font-size-controls" role="group" aria-label="字号调节">
+    <button type="button" data-font-step="-1" aria-label="缩小字号" title="缩小字号">
+      <LucideIcon name="minus" size={18} />
+    </button>
+    <button type="button" id="font-size-reset" aria-label="恢复标准字号" title="恢复标准字号">标准</button>
+    <button type="button" data-font-step="1" aria-label="放大字号" title="放大字号">
+      <LucideIcon name="plus" size={18} />
+    </button>
+  </div>
+  <span class="font-size-status" role="status"></span>
+</dialog>
+
+<script>
+  const trigger = document.querySelector<HTMLButtonElement>("#font-size-toggle");
+  const dialog = document.querySelector<HTMLDialogElement>("#font-size-dialog");
+  const reset = dialog?.querySelector<HTMLButtonElement>("#font-size-reset");
+  const storageKey = dialog?.dataset.storageKey;
+
+  if (trigger && dialog && reset && storageKey && typeof dialog.showModal === "function") {
+    const root = document.documentElement;
+    const buttons = Array.from(dialog.querySelectorAll<HTMLButtonElement>("[data-font-step]"));
+    const status = dialog.querySelector<HTMLElement>('[role="status"]');
+    const levels = [
+      { value: "small", label: "缩小一级" },
+      { value: "default", label: "标准" },
+      { value: "large", label: "放大一级" },
+      { value: "extra-large", label: "放大二级" },
+      { value: "largest", label: "放大三级" },
+    ];
+    const defaultIndex = levels.findIndex((level) => level.value === "default");
+    let index = defaultIndex;
+
+    const sync = () => {
+      const savedIndex = levels.findIndex((level) => level.value === root.dataset.fontSize);
+      index = savedIndex < 0 ? defaultIndex : savedIndex;
+      for (const button of buttons) {
+        const next = index + Number(button.dataset.fontStep);
+        button.setAttribute("aria-disabled", String(!levels[next]));
+      }
+      reset.setAttribute("aria-disabled", String(index === defaultIndex));
+      if (status) status.textContent = `当前字号：${levels[index].label}`;
+    };
+
+    const setLevel = (nextIndex: number) => {
+      const next = levels[nextIndex];
+      if (!next || nextIndex === index) return;
+      root.dataset.fontSize = next.value;
+      sync();
+      try {
+        localStorage.setItem(storageKey, next.value);
+      } catch {}
+    };
+
+    trigger.addEventListener("click", () => {
+      sync();
+      dialog.showModal();
+      buttons.find((button) => button.getAttribute("aria-disabled") === "false")?.focus();
+    });
+    for (const button of buttons) {
+      button.addEventListener("click", () => setLevel(index + Number(button.dataset.fontStep)));
+    }
+    reset.addEventListener("click", () => setLevel(defaultIndex));
+
+    window.addEventListener("storage", (event) => {
+      if (event.key !== storageKey && event.key !== null) return;
+      if (event.newValue) root.dataset.fontSize = event.newValue;
+      else delete root.dataset.fontSize;
+      sync();
+    });
+
+    sync();
+    trigger.hidden = false;
+  }
+</script>
+
+<style>
+  #font-size-toggle[hidden] { display: none; }
+
+  dialog {
+    width: min(232px, calc(100% - 32px));
+    padding: 12px 16px 16px;
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-md);
+    background: var(--bg-canvas);
+    color: var(--ink-primary);
+  }
+
+  dialog::backdrop { background: rgba(20, 20, 19, 0.34); }
+
+  .font-size-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  h2 { margin: 0; font-size: 1rem; }
+  .font-size-heading form { margin: 0; }
+
+  .font-size-controls {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    align-items: center;
+    gap: 8px;
+    margin-top: 4px;
+  }
+
+  dialog button {
+    display: grid;
+    place-items: center;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--ink-secondary);
+    cursor: pointer;
+  }
+
+  dialog button:hover:not([aria-disabled="true"]) { background: var(--bg-subtle); color: var(--brand); }
+  dialog button:focus-visible { outline-offset: -2px; }
+  dialog button[aria-disabled="true"] { cursor: default; }
+  dialog [data-font-step][aria-disabled="true"] { opacity: 0.48; }
+  .font-size-close { width: 44px; }
+  #font-size-reset { font-size: 0.875rem; white-space: nowrap; }
+  #font-size-reset[aria-disabled="true"] { color: var(--brand); font-weight: 700; }
+
+  .font-size-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+</style>

@@ -1,0 +1,116 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import LucideIcon from "@/components/LucideIcon.astro";
+import { registrationMilestone, websiteGrowth, wechatGrowth } from "@/lib/blog-growth";
+import "@/styles/growth.css";
+
+const number = new Intl.NumberFormat("zh-CN");
+const date = new Intl.DateTimeFormat("zh-CN", { dateStyle: "long", timeZone: "UTC" });
+const beijingDateTime = new Intl.DateTimeFormat("zh-CN", {
+  dateStyle: "long",
+  timeStyle: "medium",
+  timeZone: "Asia/Shanghai",
+  hourCycle: "h23",
+});
+
+interface LearnerMilestone {
+  learner_count: number;
+  reached_at: string | null;
+  article_views: number | null;
+}
+
+const db = Astro.locals.runtime?.env?.DB_USER;
+let learnerMilestones: LearnerMilestone[] = [];
+if (db) {
+  try {
+    const { results } = await db.prepare(
+      "SELECT learner_count, reached_at, article_views FROM learner_milestones ORDER BY learner_count"
+    ).all<LearnerMilestone>();
+    learnerMilestones = results;
+  } catch (error) {
+    console.error("Failed to read learner milestones", error);
+  }
+}
+---
+
+<BaseLayout title="大事记" description="高项网站和微信小程序的重要更新、学伴数据节点和公众号足迹。" activeNav="blog" wrapMobileHeader>
+  <div class="wrap growth-page">
+    <a class="growth-back" href="/blog/"><LucideIcon name="chevron-right" size={14} />博客</a>
+    <header class="growth-header">
+      <h1>大事记</h1>
+      <p>记录高项网站和微信小程序的重要更新，也回看学伴人数里程碑和公众号足迹。</p>
+    </header>
+
+    <section class="growth-section" aria-labelledby="registration-milestone">
+      <h2 id="registration-milestone">小站的第一个千人节点</h2>
+      <dl class="growth-metrics">
+        {registrationMilestone.metrics.map(({ label, value }, i) => (
+          <div class:list={["growth-metric", { "growth-highlight": i === 0 }]}>
+            <dt>{label}</dt>
+            <dd>{number.format(value)}</dd>
+          </div>
+        ))}
+      </dl>
+      <p class="growth-note"><time datetime={registrationMilestone.date}>{date.format(new Date(registrationMilestone.date))}</time>后台快照</p>
+      <a class="growth-link" href={registrationMilestone.href}>读千人纪念文 <LucideIcon name="chevron-right" size={14} /></a>
+    </section>
+
+    {learnerMilestones.length > 0 && (
+      <section class="growth-section" aria-labelledby="learner-milestones">
+        <h2 id="learner-milestones">学伴人数里程碑</h2>
+        <ol class="growth-rows" role="list">
+          {learnerMilestones.map(({ learner_count, reached_at, article_views }) => (
+            <li class="growth-row">
+              <strong class="growth-date">{number.format(learner_count)} 人</strong>
+              {reached_at !== null && article_views !== null ? (
+                <div>
+                  <time datetime={reached_at}>{beijingDateTime.format(new Date(reached_at))}（北京时间）</time>
+                  <p class="growth-note">达成时累计教材文章浏览 {number.format(article_views)} 次</p>
+                </div>
+              ) : <span>待达成</span>}
+            </li>
+          ))}
+        </ol>
+      </section>
+    )}
+
+    <section class="growth-section" aria-labelledby="website-updates">
+      <h2 id="website-updates">网站与小程序更新</h2>
+      <ol class="growth-rows" role="list">
+        {websiteGrowth.map(({ date: day, updates }) => (
+          <li class="growth-row">
+            <time class="growth-date" datetime={day}>{date.format(new Date(day))}</time>
+            <ul class="day-updates" role="list">
+              {updates.map(({ title, description, href }) => (
+                <li>
+                  <h3>{href ? <a href={href}>{title} <LucideIcon name="chevron-right" size={14} /></a> : title}</h3>
+                  <p>{description}</p>
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ol>
+    </section>
+
+    <section class="growth-section" aria-labelledby="wechat-history">
+      <h2 id="wechat-history">公众号足迹</h2>
+      <ol class="growth-rows" role="list">
+        {wechatGrowth.map(({ date, event }) => (
+          <li class="growth-row"><span class="growth-date">{date}</span><span>{event}</span></li>
+        ))}
+      </ol>
+      <a class="growth-link" href="/blog/nine-years-journey/">读九年来时路 <LucideIcon name="chevron-right" size={14} /></a>
+    </section>
+  </div>
+</BaseLayout>
+
+<style>
+  .day-updates { list-style: none; margin: 0; padding: 0; }
+  .day-updates li + li { margin-top: 14px; }
+  .day-updates h3 { margin: 0; font-size: 1rem; }
+  .day-updates h3 a { color: var(--brand); }
+  .day-updates h3 a:hover { text-decoration: underline; text-underline-offset: 4px; }
+  .day-updates h3 a :global(.ui-ic) { vertical-align: -2px; }
+  .day-updates p { margin: 3px 0 0; color: var(--ink-secondary); font-size: 0.875rem; }
+</style>

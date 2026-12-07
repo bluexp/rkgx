@@ -1,0 +1,125 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import LucideIcon from "@/components/LucideIcon.astro";
+import PersonalNoteEditor from "@/components/PersonalNoteEditor";
+import { isPersonalNoteArticleId, listPersonalNotes, readPersonalNote } from "@/lib/personal-article-notes";
+
+const user = Astro.locals.user;
+const articleId = Astro.url.searchParams.get("article") || "";
+const after = Astro.url.searchParams.get("after") || "";
+if (!user) {
+  const next = articleId && isPersonalNoteArticleId(articleId) ? `/me/notes/?article=${articleId}` : "/me/notes/";
+  return Astro.redirect(`/login/?next=${encodeURIComponent(next)}`);
+}
+Astro.response.headers.set("Cache-Control", "private, no-store");
+const { DB_USER, DB_CONTENT } = Astro.locals.runtime.env;
+const note = articleId && isPersonalNoteArticleId(articleId)
+  ? await readPersonalNote(DB_USER, DB_CONTENT, user.id, articleId)
+  : null;
+const list = articleId ? null : await listPersonalNotes(DB_USER, DB_CONTENT, user.id, isPersonalNoteArticleId(after) ? after : "");
+if (articleId && !note) Astro.response.status = 404;
+---
+
+<BaseLayout title={note ? `${note.title} · 我的笔记` : "我的笔记"} activeNav="me" wrapMobileHeader>
+  <section class="wrap section-block personal-notes-page">
+    <a class="personal-note-back" href={articleId || after ? "/me/notes/" : "/me/"}>
+      <LucideIcon name="chevron-left" size={16} />
+      {articleId ? "我的笔记" : after ? "返回笔记首页" : "个人中心"}
+    </a>
+    <header class="personal-note-heading">
+      <h1>{note?.title || "我的笔记"}</h1>
+      {note?.source?.slug && <a href={`/${note.source.series}/${note.source.slug}/`}>查看原文</a>}
+    </header>
+
+    {note ? (
+      <>
+        <section class="personal-note-section" aria-labelledby="personal-note-excerpts">
+          <h2 id="personal-note-excerpts">原文划线</h2>
+          {note.excerpts.length ? (
+            <ul class="personal-note-excerpts">
+              {note.excerpts.map((excerpt) => <li>{excerpt}</li>)}
+            </ul>
+          ) : <p class="personal-note-muted">暂无原文划线</p>}
+        </section>
+        <PersonalNoteEditor client:load accountId={user.id} articleId={note.articleId} text={note.text} revision={note.revision} />
+      </>
+    ) : list ? (
+      list.items.length ? (
+        <>
+          <ul class="personal-note-list">
+            {list.items.map((item) => (
+              <li>
+                <a href={`/me/notes/?article=${item.articleId}`}>
+                  <span>
+                    <strong>{item.title}</strong>
+                    {item.source && <span class="personal-note-series">{item.source.series === "study" ? "学习笔记" : "教材改写版"}</span>}
+                    <span class="personal-note-preview">{item.preview || "空白笔记"}</span>
+                  </span>
+                  <LucideIcon name="chevron-right" size={16} />
+                </a>
+              </li>
+            ))}
+          </ul>
+          {list.next && <a class="btn btn-secondary btn-sm personal-note-next" href={`/me/notes/?after=${list.next}`}>下一页</a>}
+        </>
+      ) : (
+        <p class="personal-note-muted">暂无笔记。在文章中划线，或打开文章里的「我的笔记」并保存。</p>
+      )
+    ) : <p class="personal-note-muted">这篇文章的笔记暂时无法打开。</p>}
+  </section>
+</BaseLayout>
+
+<style is:global>
+  .personal-notes-page { max-width: 760px; padding-inline: clamp(18px, 4vw, 28px); }
+  .personal-note-back, .personal-note-heading a {
+    display: inline-flex;
+    align-items: center;
+    gap: .25rem;
+    color: var(--brand);
+    font-size: .875rem;
+  }
+  .personal-note-heading {
+    border-bottom: 1px solid var(--border-hairline);
+    padding-block: 1rem 1.25rem;
+  }
+  .personal-note-heading h1 { margin: 0 0 .4rem; overflow-wrap: anywhere; }
+  .personal-note-section {
+    border-bottom: 1px solid var(--border-hairline);
+    padding-block: 1.25rem;
+  }
+  .personal-note-section h2 { margin: 0 0 .75rem; font-size: 1.1rem; }
+  .personal-note-excerpts, .personal-note-list { margin: 0; padding: 0; list-style: none; }
+  .personal-note-excerpts li {
+    border-inline-start: 2px solid var(--brand);
+    padding-inline-start: .75rem;
+    margin-block: .75rem;
+    color: var(--ink-secondary);
+  }
+  .personal-note-excerpts li, .personal-note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .personal-note-section textarea {
+    display: block;
+    width: 100%;
+    resize: vertical;
+    min-height: 8rem;
+    padding: .75rem;
+    border: 1px solid var(--border-strong);
+    border-radius: .25rem;
+    background: var(--bg-canvas);
+    color: var(--ink-primary);
+    font: inherit;
+  }
+  .personal-note-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+  .personal-note-muted, .note-length, .personal-note-preview, .personal-note-series { color: var(--ink-muted); }
+  .personal-note-muted { margin-block: .75rem; }
+  .note-length { font-size: .875rem; }
+  .note-length-over, .personal-note-actions .note-clear { color: var(--err); }
+  .personal-note-feedback { margin: .5rem 0 0; font-size: .875rem; color: var(--ink-secondary); }
+  .personal-note-feedback:empty { display: none; }
+  .personal-note-list li { border-bottom: 1px solid var(--border-hairline); }
+  .personal-note-list a { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-block: .9rem; }
+  .personal-note-list a:hover strong { color: var(--brand); }
+  .personal-note-list svg { flex-shrink: 0; color: var(--ink-muted); }
+  .personal-note-series { display: inline-block; margin-inline-start: .5rem; font-size: .75rem; }
+  .personal-note-preview { display: block; margin-top: .25rem; font-size: .875rem; overflow-wrap: anywhere; }
+  .personal-note-next { margin-top: 1rem; }
+</style>

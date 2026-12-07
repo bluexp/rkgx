@@ -1,4 +1,5 @@
 import type { MemberProfileDetails } from "@/lib/member-profile-details";
+import { beijingDate } from "@/lib/points";
 
 export interface StudyPartnerIdentity {
   number: number;
@@ -25,17 +26,20 @@ const publicProfileColumns = `CASE WHEN p.show_birth_month = 1 THEN p.birth_mont
 const hasPublicDetails = `((p.show_birth_month = 1 AND p.birth_month IS NOT NULL)
   OR (p.show_gender = 1 AND p.gender IS NOT NULL) OR (p.show_province = 1 AND p.province IS NOT NULL))`;
 export const STUDY_PARTNER_DETAILS_COST = 5;
+export const STUDY_PARTNER_FOLLOW_COST = 5;
 
 export function findStudyPartner(db: D1Database, userId: string, number: number) {
   return db.prepare(
     `SELECT n.number, u.nickname, u.avatar_url, u.target_exam, r.status, r.sender_id = ?1 AS outgoing,
             s.user_id IS NOT NULL AS paired, ${publicProfileColumns},
             coalesce(${hasPublicDetails}, 0) AS has_details,
-            paid.id IS NOT NULL AS details_unlocked, followed.followed_id IS NOT NULL AS is_followed
+            paid.id IS NOT NULL AS details_unlocked, followed.followed_id IS NOT NULL AS is_followed,
+            (followed.followed_id IS NULL AND follow_receipt.id IS NULL) AS follow_cost_due
      FROM learner_student_numbers n JOIN users u ON u.id = n.user_id
      LEFT JOIN member_profile_details p ON p.user_id = u.id
      LEFT JOIN study_partner_slots s ON s.user_id = u.id
      LEFT JOIN point_ledger paid ON paid.user_id = ?1 AND paid.event_key = 'partner_details:' || n.number
+     LEFT JOIN point_ledger follow_receipt ON follow_receipt.user_id = ?1 AND follow_receipt.event_key = 'partner_follow:' || n.number
      LEFT JOIN study_partner_follows followed ON followed.follower_id = ?1 AND followed.followed_id = u.id
      LEFT JOIN study_partner_requests r
        ON min(r.sender_id, r.recipient_id) = min(?1, u.id)
@@ -44,7 +48,7 @@ export function findStudyPartner(db: D1Database, userId: string, number: number)
      WHERE n.number = ?2 AND u.id <> ?1 AND COALESCE(p.discoverable_by_number, 1) = 1`
   ).bind(userId, number).first<StudyPartnerProfile & {
     status: StudyPartnerStatus | null; outgoing: 0 | 1 | null; paired: 0 | 1;
-    has_details: 0 | 1; details_unlocked: 0 | 1; is_followed: 0 | 1;
+    has_details: 0 | 1; details_unlocked: 0 | 1; is_followed: 0 | 1; follow_cost_due: 0 | 1;
   }>();
 }
 
@@ -92,15 +96,43 @@ export async function listFollowedStudyPartners(db: D1Database, userId: string) 
 }
 
 export async function followStudyPartner(db: D1Database, userId: string, number: number) {
-  const saved = await db.prepare(
+  const now = new Date();
+  const ledgerId = `pt_${crypto.randomUUID()}`;
+  const key = `partner_follow:${number}`;
+  const cost = STUDY_PARTNER_FOLLOW_COST;
+  const target = `SELECT n.user_id FROM learner_student_numbers n
+    LEFT JOIN member_profile_details p ON p.user_id = n.user_id
+    WHERE n.number = ?2 AND n.user_id <> ?1 AND coalesce(p.discoverable_by_number, 1) = 1`;
+
+  const collect = db.prepare(
+    `INSERT INTO point_ledger (id, user_id, event_type, event_key, delta, balance_after, title, biz_date, created_at)
+     SELECT ?3, payer.id, 'partner_follow', ?4, -?5, payer.points_balance - ?5, '关注学伴', ?6, ?7
+     FROM (${target}) target JOIN users payer ON payer.id = ?1
+     LEFT JOIN study_partner_follows f ON f.follower_id = payer.id AND f.followed_id = target.user_id
+     WHERE f.followed_id IS NULL AND payer.points_balance >= ?5
+     ON CONFLICT(user_id, event_key) DO NOTHING`
+  ).bind(userId, number, ledgerId, key, cost, beijingDate(now), now.toISOString());
+  const debit = db.prepare(
+    `UPDATE users SET points_balance = points_balance - ?, updated_at = ?
+     WHERE id = ? AND EXISTS (SELECT 1 FROM point_ledger WHERE id = ?)`
+  ).bind(cost, now.toISOString(), userId, ledgerId);
+  const follow = db.prepare(
     `INSERT INTO study_partner_follows (follower_id, followed_id)
-     SELECT ?1, n.user_id FROM learner_student_numbers n
-     LEFT JOIN member_profile_details p ON p.user_id = n.user_id
-     WHERE n.number = ?2 AND n.user_id <> ?1 AND coalesce(p.discoverable_by_number, 1) = 1
-     ON CONFLICT(follower_id, followed_id) DO UPDATE SET followed_id = excluded.followed_id
-     RETURNING 1 AS saved`
-  ).bind(userId, number).first();
-  return Boolean(saved);
+     SELECT ?1, target.user_id FROM (${target}) target
+     WHERE EXISTS (SELECT 1 FROM point_ledger WHERE user_id = ?1 AND event_key = ?3)
+     ON CONFLICT(follower_id, followed_id) DO NOTHING`
+  ).bind(userId, number, key);
+  const state = db.prepare(
+    `SELECT u.points_balance, f.followed_id IS NOT NULL AS following
+     FROM (${target}) target JOIN users u ON u.id = ?1
+     LEFT JOIN study_partner_follows f ON f.follower_id = u.id AND f.followed_id = target.user_id`
+  ).bind(userId, number);
+
+  const [receipt, , , result] = await db.batch<{ points_balance: number; following: 0 | 1 }>([collect, debit, follow, state]);
+  const current = result.results[0];
+  if (!current) return { ok: false, reason: "unavailable" } as const;
+  if (!current.following) return { ok: false, reason: "insufficient_points" } as const;
+  return { ok: true, pointsCharged: receipt.meta.changes ? cost : 0, pointsBalance: current.points_balance } as const;
 }
 
 export async function unfollowStudyPartner(db: D1Database, userId: string, number: number) {
@@ -128,12 +160,12 @@ export async function listStudyPartners(db: D1Database, userId: string) {
 export async function requestStudyPartner(db: D1Database, userId: string, number: number): Promise<boolean> {
   const saved = await db.prepare(
     `INSERT INTO study_partner_requests (sender_id, recipient_id, request_id)
-     SELECT sender.user_id, recipient.user_id, ?3 FROM learner_student_numbers recipient
+     SELECT sender.user_id, n.user_id, ?3 FROM learner_student_numbers n
      JOIN learner_student_numbers sender ON sender.user_id = ?1
-     LEFT JOIN member_profile_details p ON p.user_id = recipient.user_id
-     WHERE recipient.number = ?2 AND recipient.user_id <> sender.user_id
+     LEFT JOIN member_profile_details p ON p.user_id = n.user_id
+     WHERE n.number = ?2 AND n.user_id <> sender.user_id
        AND COALESCE(p.discoverable_by_number, 1) = 1
-       AND NOT EXISTS (SELECT 1 FROM study_partner_slots WHERE user_id IN (sender.user_id, recipient.user_id))
+       AND NOT EXISTS (SELECT 1 FROM study_partner_slots WHERE user_id IN (sender.user_id, n.user_id))
      ON CONFLICT DO UPDATE SET sender_id = excluded.sender_id, recipient_id = excluded.recipient_id,
        request_id = excluded.request_id, status = 'pending', requested_at = excluded.requested_at,
        responded_at = NULL, ended_at = NULL, ended_by = NULL

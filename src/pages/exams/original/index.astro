@@ -177,7 +177,7 @@ const SectionHeading = showingAll ? "h3" : "h2";
     gap: 4px;
     min-height: 36px;
     color: var(--brand);
-    font-size: 14px;
+    font-size: 0.875rem;
     font-weight: 650;
   }
   .practice-back :global(svg) {
@@ -193,7 +193,7 @@ const SectionHeading = showingAll ? "h3" : "h2";
   }
   .practice-header h1 {
     margin: 0;
-    font-size: clamp(32px, 4.2vw, 48px);
+    font-size: clamp(2rem, calc(4.2vw * var(--font-scale)), 3rem);
     line-height: 1.2;
   }
   .practice-header .section-sub {
@@ -210,7 +210,7 @@ const SectionHeading = showingAll ? "h3" : "h2";
     margin: 0;
     padding: 12px 0;
     color: var(--brand);
-    font-size: 16px;
+    font-size: 1rem;
   }
   .practice-chapters,
   .practice-section ul {
@@ -232,12 +232,12 @@ const SectionHeading = showingAll ? "h3" : "h2";
     padding: 8px 0;
     border-bottom: 1px solid var(--border-hairline);
     color: var(--ink-primary);
-    font-size: 14px;
+    font-size: 0.875rem;
   }
   .practice-chapter-code,
   .practice-question-meta {
     color: var(--ink-muted);
-    font-size: 13px;
+    font-size: 0.8125rem;
     white-space: nowrap;
   }
   .practice-chapter :global(svg),
@@ -258,7 +258,7 @@ const SectionHeading = showingAll ? "h3" : "h2";
     border-top: 1px solid var(--border-hairline);
     padding: 12px 0 4px;
     color: var(--ink-secondary);
-    font-size: 13px;
+    font-size: 0.8125rem;
   }
   .practice-guest a {
     color: var(--brand);
@@ -269,7 +269,7 @@ const SectionHeading = showingAll ? "h3" : "h2";
   }
   .practice-question-chapter > h2:not(.practice-section-title) {
     margin: 20px 0 0;
-    font-size: 23px;
+    font-size: 1.4375rem;
   }
   .practice-section {
     margin-top: 18px;
@@ -281,7 +281,7 @@ const SectionHeading = showingAll ? "h3" : "h2";
     margin: 0;
     padding: 8px 0;
     border-bottom: 1px solid var(--border-hairline);
-    font-size: 16px;
+    font-size: 1rem;
   }
   .practice-section-code {
     color: var(--brand);

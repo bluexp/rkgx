@@ -162,9 +162,9 @@ const tableShown = sourceTable && group?.figures.some(({ data }) => (
 <style>
   .figure-page { padding-block: 22px; }
   .figure-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-  .figure-header h1 { margin: 0; font-size: clamp(24px, 3vw, 36px); }
+  .figure-header h1 { margin: 0; font-size: clamp(1.5rem, calc(3vw * var(--font-scale)), 2.25rem); }
   .figure-picker { display: flex; gap: 8px; align-items: center; margin-block: 14px; }
-  .figure-picker label { color: var(--ink-secondary); white-space: nowrap; font-size: 14px; }
+  .figure-picker label { color: var(--ink-secondary); white-space: nowrap; font-size: 0.875rem; }
   .figure-picker select {
     min-width: 0;
     width: min(360px, 100%);
@@ -190,14 +190,14 @@ const tableShown = sourceTable && group?.figures.some(({ data }) => (
   }
   .question-pane { padding-left: 18px; border-left: 1px solid var(--border-hairline); }
   .figure-question-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-  .figure-question-head h2, .figure-locked h2 { margin: 0; font-size: 16px; }
+  .figure-question-head h2, .figure-locked h2 { margin: 0; font-size: 1rem; }
   .figure-question-stem { margin: 10px 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
-  .figure-action, .figure-locked a { color: var(--brand); font-size: 14px; font-weight: 650; white-space: nowrap; }
+  .figure-action, .figure-locked a { color: var(--brand); font-size: 0.875rem; font-weight: 650; white-space: nowrap; }
   .figure-question-head .figure-action { flex: none; }
   .figure-options ul { display: grid; gap: 5px; list-style: none; padding: 0; margin: 8px 0 0; }
   .figure-options li { display: flex; gap: 8px; overflow-wrap: anywhere; }
   .figure-options li strong { flex: 0 0 20px; }
-  .related-questions { display: flex; gap: 12px; margin-block: 8px; font-size: 13px; }
+  .related-questions { display: flex; gap: 12px; margin-block: 8px; font-size: 0.8125rem; }
   .related-questions a[aria-current] { color: var(--brand); font-weight: 700; }
   .figure-locked + .figure-locked { margin-top: 16px; }
   @media (max-width: 730px) {

@@ -5,7 +5,7 @@ import { beijingDate } from "@/lib/points";
 import { checkRateLimit } from "@/lib/security";
 import { formatStudentNumber, parseStudentNumber } from "@/lib/student-number";
 import {
-  STUDY_PARTNER_DETAILS_COST, endStudyPartnership, findStudyPartner, followStudyPartner, likeStudyPartner,
+  STUDY_PARTNER_DETAILS_COST, STUDY_PARTNER_FOLLOW_COST, endStudyPartnership, findStudyPartner, followStudyPartner, likeStudyPartner,
   listFollowedStudyPartners, listStudyPartners, readStudyPartnerProgress, requestStudyPartner,
   respondToStudyPartner, unfollowStudyPartner, unlockStudyPartnerDetails,
 } from "@/lib/study-partners";
@@ -39,8 +39,10 @@ if (Astro.request.method === "POST") {
       return new Response("查询频率过高，请稍后再试。", { status: 429 });
     }
     if (action === "follow") {
-      if (await followStudyPartner(db, user.id, number)) return Astro.redirect(resultPath + "#find-partner", 303);
-      error = "暂时无法关注这位学伴，请核对学号和对方的可见范围。";
+      const follow = await followStudyPartner(db, user.id, number);
+      if (follow.ok) return Astro.redirect(resultPath + "#find-partner", 303);
+      error = follow.reason === "insufficient_points"
+        ? `学分不足，首次关注需要 ${STUDY_PARTNER_FOLLOW_COST} 学分。` : "暂时无法关注这位学伴，请核对学号和对方的可见范围。";
     } else {
       if (await unlockStudyPartnerDetails(db, user.id, number, today)) {
         return Astro.redirect(resultPath + "&details=1#find-partner", 303);
@@ -197,7 +199,9 @@ const candidatePath = path + "?number=" + encodeURIComponent(query);
               {candidate.is_followed ? (
                 <a class="btn btn-ghost btn-sm" href="#followed-partners">已关注</a>
               ) : (
-                <button class="btn btn-secondary btn-sm" name="action" value="follow" type="submit">关注</button>
+                <button class="btn btn-secondary btn-sm" name="action" value="follow" type="submit">
+                  {candidate.follow_cost_due ? `关注 · ${STUDY_PARTNER_FOLLOW_COST} 学分` : "关注"}
+                </button>
               )}
             </form>
             {candidate.status === "accepted" ? <span class="detail">已是学习搭子</span>
@@ -282,15 +286,15 @@ const candidatePath = path + "?number=" + encodeURIComponent(query);
 
 <style>
   .study-partners { max-width: 680px; padding-block: 32px 64px; }
-  .back { color: var(--brand); font-size: 14px; }
-  h1 { margin: 16px 0 8px; font-size: clamp(30px, 6vw, 42px); }
+  .back { color: var(--brand); font-size: 0.875rem; }
+  h1 { margin: 16px 0 8px; font-size: clamp(1.875rem, calc(6vw * var(--font-scale)), 2.625rem); }
   h1::after { content: ""; display: block; width: 28px; height: 2px; margin-top: 10px; background: var(--brand); }
   section { padding-block: 22px; border-top: 1px solid var(--border-hairline); }
-  h2 { margin: 0 0 12px; font-size: 20px; scroll-margin-top: 88px; }
+  h2 { margin: 0 0 12px; font-size: 1.25rem; scroll-margin-top: 88px; }
   p { margin: 8px 0 12px; }
-  .detail { color: var(--ink-muted); font-size: 14px; }
+  .detail { color: var(--ink-muted); font-size: 0.875rem; }
   .detail strong { color: var(--ink-primary); }
-  label { display: block; margin-bottom: 6px; color: var(--ink-secondary); font-size: 14px; }
+  label { display: block; margin-bottom: 6px; color: var(--ink-secondary); font-size: 0.875rem; }
   input[type="text"] { flex: 1 1 180px; min-width: 0; padding: 9px 12px; font: inherit; color: var(--ink-primary); background: var(--bg-canvas); border: 1px solid var(--border-strong); border-radius: 6px; }
   .error { color: var(--err); }
   .actions, .partner-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
@@ -300,8 +304,8 @@ const candidatePath = path + "?number=" + encodeURIComponent(query);
   .current-partner > form { display: flex; min-height: 42px; align-items: center; }
   .search-result { margin-top: 16px; }
   .progress { display: flex; flex-wrap: wrap; gap: 12px 30px; margin: 6px 0 12px; }
-  .progress dt { color: var(--ink-muted); font-size: 13px; }
-  .progress dd { margin: 2px 0 0; color: var(--ink-primary); font-size: 20px; font-weight: 700; }
+  .progress dt { color: var(--ink-muted); font-size: 0.8125rem; }
+  .progress dd { margin: 2px 0 0; color: var(--ink-primary); font-size: 1.25rem; font-weight: 700; }
   details summary { cursor: pointer; }
   details form { margin-top: 8px; }
 </style>

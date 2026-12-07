@@ -7,7 +7,7 @@
 
 // @ts-expect-error generated at build time by `astro build`
 import astroWorker from "./dist/_worker.js/index.js";
-import { settleDailyTop5GxCoins } from "./src/lib/gx-coins";
+import { hasDailyGxSettlement, settleDailyGxCoins } from "./src/lib/gx-coins";
 import { yesterdayBeijingDate } from "./src/lib/points";
 import { applySecurityHeaders, cleanupExpiredSecurityRecords, contentLimitResponse, getClientIp } from "./src/lib/security";
 import { getSessionUser } from "./src/lib/auth";
@@ -48,19 +48,14 @@ function maybeTriggerDailyGxSettlement(env: Env, ctx: ExecutionContext) {
   ctx.waitUntil(
     (async () => {
       try {
-        const exists = await env.DB_USER.prepare(
-          "SELECT biz_date FROM gx_daily_settlements WHERE biz_date = ? LIMIT 1"
-        )
-          .bind(targetDate)
-          .first();
-        if (exists) return;
-        const res = await settleDailyTop5GxCoins(env.DB_USER, targetDate, "cron");
+        if (await hasDailyGxSettlement(env.DB_USER, targetDate)) return;
+        const res = await settleDailyGxCoins(env.DB_USER, targetDate, "cron");
         console.log(
           `[GX Auto 01:00] Settled ${res.bizDate}: winners=${res.winnersCount}, newlyAwarded=${res.newlyAwardedCount}`
         );
       } catch (err) {
         lastCheckedSettledDate = "";
-        console.error("[GX Auto 01:00] Daily Top-5 GX coin settlement failed:", err);
+        console.error("[GX Auto 01:00] Daily GX coin settlement failed:", err);
       }
     })()
   );
@@ -117,14 +112,14 @@ export default {
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     maybeCleanupSecurity(env, ctx);
     ctx.waitUntil(
-      settleDailyTop5GxCoins(env.DB_USER, undefined, "cron")
+      settleDailyGxCoins(env.DB_USER, undefined, "cron")
         .then((res) => {
           console.log(
             `[GX Cron] Settled ${res.bizDate}: winners=${res.winnersCount}, newlyAwarded=${res.newlyAwardedCount}`
           );
         })
         .catch((err) => {
-          console.error("[GX Cron] Daily Top-5 GX coin settlement failed:", err);
+          console.error("[GX Cron] Daily GX coin settlement failed:", err);
         })
     );
   },

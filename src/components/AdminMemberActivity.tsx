@@ -1,9 +1,10 @@
-import { useEffect, useState } from "preact/hooks";
-import type { MemberActivityStats } from "@/lib/member-activity";
+import { useEffect, useRef, useState } from "preact/hooks";
+import type { MemberActivityStats, MemberActivityTrend } from "@/lib/member-activity";
+import AdminMemberActivityTrend, { activityMetrics, formatShare } from "./AdminMemberActivityTrend";
+import Icon from "./Icon";
 import "@/styles/admin-member-activity.css";
 
 const countFormat = new Intl.NumberFormat("zh-CN");
-const percentFormat = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
 const snapshotFormat = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai",
   dateStyle: "short",
@@ -11,15 +12,15 @@ const snapshotFormat = new Intl.DateTimeFormat("zh-CN", {
   hourCycle: "h23",
 });
 
-function formatShare(count: number, total: number) {
-  return total > 0 ? percentFormat.format(count / total) : "—";
-}
-
 export default function AdminMemberActivity() {
   const [data, setData] = useState<MemberActivityStats | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [refresh, setRefresh] = useState(0);
+  const trendDialog = useRef<HTMLDialogElement>(null);
+  const [trendOpen, setTrendOpen] = useState(false);
+  const [trend, setTrend] = useState<MemberActivityTrend | null>(null);
+  const [trendError, setTrendError] = useState("");
   const repeatLearners = data ? data.learningDays.two + data.learningDays.threeOrMore : 0;
 
   useEffect(() => {
@@ -53,6 +54,34 @@ export default function AdminMemberActivity() {
     return () => controller.abort();
   }, [refresh]);
 
+  useEffect(() => {
+    if (!trendOpen) return;
+    const controller = new AbortController();
+
+    async function loadTrend() {
+      try {
+        const response = await fetch("/api/v1/admin/analytics/member-activity/trend", {
+          cache: "no-store", signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("Member activity trend request failed");
+        const result: MemberActivityTrend = await response.json();
+        if (!controller.signal.aborted) setTrend(result);
+      } catch {
+        if (!controller.signal.aborted) setTrendError("暂时无法读取学伴活跃趋势，请关闭后重试。");
+      }
+    }
+
+    void loadTrend();
+    return () => controller.abort();
+  }, [trendOpen]);
+
+  function openTrend() {
+    setTrend(null);
+    setTrendError("");
+    setTrendOpen(true);
+    trendDialog.current?.showModal();
+  }
+
   return (
     <section id="admin-analytics-panel" role="tabpanel" aria-labelledby="admin-analytics-tab" class="admin-member-activity">
       <header class="admin-member-activity__header">
@@ -81,14 +110,21 @@ export default function AdminMemberActivity() {
               <dt>注册学伴</dt>
               <dd>{countFormat.format(data.registered)}<small>人</small></dd>
             </div>
-            {([
-              ["近 24 小时学习活跃", data.active24h],
-              ["近 7 天学习活跃", data.active7d],
-              ["近 7 天主动学习", data.focused7d],
-            ] as const).map(([label, count]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{countFormat.format(count)}<small>人 · {formatShare(count, data.registered)}</small></dd>
+            {activityMetrics.map(({ key, label }) => (
+              <div key={key} class="admin-member-activity__metric">
+                <dt>
+                  <button
+                    type="button"
+                    class="admin-member-activity__trend-trigger"
+                    aria-label={`${label}，查看近 30 日趋势`}
+                    aria-haspopup="dialog"
+                    aria-controls="admin-member-activity-trend"
+                    onClick={openTrend}
+                  >
+                    <span>{label}</span><Icon name="chevron-right" size={14} />
+                  </button>
+                </dt>
+                <dd>{countFormat.format(data[key])}<small>人 · {formatShare(data[key], data.registered)}</small></dd>
               </div>
             ))}
           </dl>
@@ -163,6 +199,26 @@ export default function AdminMemberActivity() {
           </details>
         </div>
       )}
+      <dialog
+        id="admin-member-activity-trend"
+        class="admin-member-activity__trend-dialog"
+        ref={trendDialog}
+        aria-labelledby="admin-member-activity-trend-title"
+        onClose={() => setTrendOpen(false)}
+        data-dialog-drag
+      >
+        <header class="admin-member-activity__trend-header" data-dialog-drag-handle>
+          <h3 id="admin-member-activity-trend-title">近 30 日学习活跃趋势</h3>
+          <form method="dialog">
+            <button type="submit" class="icon-btn" aria-label="关闭趋势图"><Icon name="x" size={18} /></button>
+          </form>
+        </header>
+        <div class="admin-member-activity__trend-body">
+          {trendError && <p class="admin-member-activity__error" role="alert">{trendError}</p>}
+          {trendOpen && !trend && !trendError && <p class="admin-member-activity__note" role="status">正在读取趋势数据…</p>}
+          {trend && <AdminMemberActivityTrend trend={trend} />}
+        </div>
+      </dialog>
     </section>
   );
 }

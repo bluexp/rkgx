@@ -1,12 +1,12 @@
 .profile-avatars { margin: 0 0 4px; min-width: 0; padding: 0; border: 0; }
-.profile-avatars legend { padding: 0; font-weight: 650; font-size: 14px; color: var(--ink-primary); }
+.profile-avatars legend { padding: 0; font-weight: 650; font-size: 0.875rem; color: var(--ink-primary); }
 .avatar-categories { display: flex; gap: 22px; margin: 2px 0 12px; border-bottom: 1px solid var(--border-hairline); }
-.avatar-categories button { background: transparent; border: 0; border-bottom: 2px solid transparent; color: var(--ink-muted); padding: 7px 1px; font: inherit; font-size: 13px; cursor: pointer; }
+.avatar-categories button { background: transparent; border: 0; border-bottom: 2px solid transparent; color: var(--ink-muted); padding: 7px 1px; font: inherit; font-size: 0.8125rem; cursor: pointer; }
 .avatar-categories button[aria-pressed=true] { color: var(--brand); border-color: var(--brand); font-weight: 700; }
 .avatar-choices { display: grid; grid-template-columns: repeat(8, minmax(0, 60px)); gap: 8px; }
 .avatar-choice { position: relative; aspect-ratio: 1; min-width: 0; display: block; padding: 2px; background: transparent; border: 2px solid transparent; border-radius: 50%; cursor: pointer; }
 .avatar-choice span { display: block; width: 100%; height: 100%; border-radius: inherit; background-size: 400% 600%; }
 .avatar-choice[aria-pressed=true] { border-color: var(--brand); }
-.avatar-choice[aria-pressed=true]::after { content: "✓"; display: grid; place-items: center; position: absolute; bottom: -1px; right: -1px; width: 17px; height: 17px; border-radius: 50%; background: var(--brand-solid); color: white; font-size: 12px; }
+.avatar-choice[aria-pressed=true]::after { content: "✓"; display: grid; place-items: center; position: absolute; bottom: -1px; right: -1px; width: 17px; height: 17px; border-radius: 50%; background: var(--brand-solid); color: white; font-size: 0.75rem; }
 .avatar-choice:focus-visible, .avatar-categories button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 @media (max-width: 540px) { .avatar-choices { grid-template-columns: repeat(4, minmax(0, 60px)); } }

@@ -73,7 +73,7 @@ export default function AccountCredentialsForm({ initialLoginId, defaultOpen = f
         <form onSubmit={save} style="width:100%;margin-top:12px;display:grid;gap:12px;">
           <div class="grid-3">
             <div>
-              <label for="cred-id" style="display:block;font-size:12.5px;color:var(--ink-muted);margin-bottom:5px;">
+              <label for="cred-id" style="display:block;font-size:0.78125rem;color:var(--ink-muted);margin-bottom:5px;">
                 登录用户名或邮箱
               </label>
               <input
@@ -87,7 +87,7 @@ export default function AccountCredentialsForm({ initialLoginId, defaultOpen = f
               />
             </div>
             <div>
-              <label for="cred-pw" style="display:block;font-size:12.5px;color:var(--ink-muted);margin-bottom:5px;">
+              <label for="cred-pw" style="display:block;font-size:0.78125rem;color:var(--ink-muted);margin-bottom:5px;">
                 设置登录密码（至少 6 位）
               </label>
               <input
@@ -102,7 +102,7 @@ export default function AccountCredentialsForm({ initialLoginId, defaultOpen = f
               />
             </div>
             <div>
-              <label for="cred-pw2" style="display:block;font-size:12.5px;color:var(--ink-muted);margin-bottom:5px;">
+              <label for="cred-pw2" style="display:block;font-size:0.78125rem;color:var(--ink-muted);margin-bottom:5px;">
                 再次确认密码
               </label>
               <input
@@ -123,7 +123,7 @@ export default function AccountCredentialsForm({ initialLoginId, defaultOpen = f
               {saving ? "保存中…" : "保存账号密码"}
             </button>
             {msg && (
-              <span style={`font-size:13px;color:${msg.type === "ok" ? "var(--ok)" : "var(--err)"};`}>
+              <span style={`font-size:0.8125rem;color:${msg.type === "ok" ? "var(--ok)" : "var(--err)"};`}>
                 {msg.text}
               </span>
             )}

@@ -1,6 +1,8 @@
 ---
 import MemberAvatar from "@/components/MemberAvatar.astro";
+import FontSizeSettings from "@/components/FontSizeSettings.astro";
 import "@/styles/design-system.css";
+import "@/styles/dialog-drag.css";
 import SearchModal from "@/components/SearchModal";
 import LucideIcon from "@/components/LucideIcon.astro";
 import { getCachedVersionLabel } from "@/lib/cache";
@@ -8,7 +10,7 @@ import { getCachedVersionLabel } from "@/lib/cache";
 interface Props {
   title: string;
   description?: string;
-  activeNav?: "home" | "study" | "notes" | "exams" | "essays" | "review" | "blog" | "leaderboard" | "rewards" | "me";
+  activeNav?: "home" | "study" | "notes" | "exams" | "essays" | "review" | "blog" | "leaderboard" | "rewards" | "me" | "developers" | "labs";
   versionLabel?: string;
   compactHome?: boolean;
   hideMobileTabbar?: boolean;
@@ -26,6 +28,7 @@ const {
 } = Astro.props;
 
 const user = Astro.locals.user;
+const fontSizeStorageKey = "rkgx_font_size";
 const fullTitle = title.includes("xxxtxmgls.com") ? title : `${title} · 软考高项 xxxtxmgls.com`;
 const loginHref = Astro.url.pathname.startsWith("/login")
   ? "/login/"
@@ -73,11 +76,13 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>{fullTitle}</title>
-    <script is:inline>
-      (function () {
-        const saved = localStorage.getItem("rkgx_theme");
-        if (saved === "dark") document.documentElement.setAttribute("data-theme", "dark");
-      })();
+    <script is:inline define:vars={{ fontSizeStorageKey }}>
+      try {
+        const root = document.documentElement;
+        const fontSize = localStorage.getItem(fontSizeStorageKey);
+        if (fontSize) root.dataset.fontSize = fontSize;
+        if (localStorage.getItem("rkgx_theme") === "dark") root.dataset.theme = "dark";
+      } catch {}
     </script>
   </head>
   <body class:list={{ "compact-home": compactHome, "wrap-mobile-header": wrapMobileHeader }}>
@@ -87,7 +92,7 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
           <span class="brand-mark" aria-hidden="true">GX</span>
           <span class="brand-title">
             <span>xxxtxmgls.com</span>
-            <span class="brand-sub">软考高项</span>
+            <span class="brand-sub">一个免费、开源的高项自学网站</span>
           </span>
         </a>
 
@@ -107,6 +112,7 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
 
         <div class="header-actions">
           <SearchModal client:idle />
+          <FontSizeSettings storageKey={fontSizeStorageKey} />
           <button
             type="button"
             class="icon-btn"
@@ -134,7 +140,7 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
                 {unreadInboxCount > 0 && (
                   <span
                     class="tabular"
-                    style="min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--err);color:#fff;font-size:11px;font-weight:700;display:inline-grid;place-items:center;"
+                    style="min-width:18px;min-height:18px;padding:0 5px;border-radius:999px;background:var(--err);color:#fff;font-size:0.6875rem;font-weight:700;display:inline-grid;place-items:center;"
                   >
                     {unreadInboxCount}
                   </span>
@@ -153,9 +159,9 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
                   <span data-wallet-points style="color:var(--brand);">{user.pointsBalance}</span>
                 </span>
               </a>
-              <a href="/me/" class="icon-btn" title="个人中心">
+              <a href="/me/" class="icon-btn" title="个人中心" aria-label="个人中心">
                 <MemberAvatar url={user.avatarUrl} nickname={user.nickname} size={20} />
-                <span style="max-width:78px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                <span class="header-profile-name">
                   {user.nickname}
                 </span>
               </a>
@@ -188,6 +194,8 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
         </div>
         <div class="footer-actions">
           <nav class="footer-links" aria-label="关于与支持">
+            <a href="/developers/" aria-current={activeNav === "developers" ? "page" : undefined}>开发者中心</a>
+            <a href="/labs/" aria-current={activeNav === "labs" ? "page" : undefined}>Labs 实验室</a>
             <a href="/blog/nine-years-journey/">关于本站</a>
             <a href="/blog/how-to-use-rkgx/">使用指南</a>
             <a href={feedbackHref}>问题反馈</a>
@@ -199,11 +207,8 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
             <a href="https://github.com/bluexp/rkgx/blob/main/LICENSE">MIT 许可证</a>
           </div>
         </div>
-      </div>
-      <div class="wrap">
         <div class="footer-registration">
-          <strong>辽ICP备14001509号-18</strong>
-          <a href="https://beian.miit.gov.cn/">工业和信息化部备案管理系统</a>
+          <a href="https://beian.miit.gov.cn/">辽ICP备14001509号-18</a>
         </div>
       </div>
     </footer>
@@ -234,6 +239,12 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
       当前处于离线状态 · 正在阅读本地缓存内容
     </div>
 
+    <script>
+      import { installDialogDrag } from "@/lib/dialog-drag";
+
+      installDialogDrag();
+    </script>
+
     <script is:inline>
       document.getElementById("theme-toggle")?.addEventListener("click", () => {
         const isDark = document.documentElement.getAttribute("data-theme") === "dark";
@@ -247,6 +258,15 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
       });
 
       (function () {
+        const header = document.querySelector(".site-header");
+        if (header && "ResizeObserver" in window) {
+          const syncHeaderHeight = () => {
+            document.body.style.setProperty("--site-header-height", `${header.offsetHeight}px`);
+          };
+          syncHeaderHeight();
+          new ResizeObserver(syncHeaderHeight).observe(header);
+        }
+
         const banner = document.getElementById("offline-banner");
         const syncOnline = () => {
           if (banner) banner.hidden = navigator.onLine !== false;
@@ -281,7 +301,7 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
     border-radius: 999px;
     background: rgba(20, 20, 19, 0.88);
     color: #faf9f5;
-    font-size: 12.5px;
+    font-size: 0.78125rem;
     font-weight: 600;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
     pointer-events: none;
@@ -303,7 +323,7 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
 
   @media (max-width: 360px) {
     .compact-home .topbar {
-      gap: 8px;
+      column-gap: 8px;
     }
 
     .compact-home .header-actions {
@@ -313,7 +333,7 @@ if (user && Astro.locals.runtime?.env?.DB_USER) {
 
   @media (min-width: 860px) and (max-width: 960px) {
     .compact-home .topbar {
-      gap: 10px;
+      column-gap: 10px;
     }
 
     .compact-home .nav-link {

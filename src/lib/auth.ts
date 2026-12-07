@@ -184,6 +184,20 @@ export function safeNextUrl(raw: string | null | undefined): string {
   return raw;
 }
 
+export function passwordLoginUrl(next: string): string {
+  return `/login/?tab=password&next=${encodeURIComponent(next)}`;
+}
+
+export function denyAdminPage(user: SessionUser | null, url: URL): Response {
+  const headers = new Headers({ "Cache-Control": "private, no-store" });
+  if (user) {
+    headers.set("Content-Type", "text/plain; charset=utf-8");
+    return new Response("此页面仅限管理员访问。", { status: 403, headers });
+  }
+  headers.set("Location", passwordLoginUrl(url.pathname + url.search));
+  return new Response(null, { status: 303, headers });
+}
+
 export function extractSessionToken(
   cookieHeader: string | null,
   authHeader?: string | null

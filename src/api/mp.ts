@@ -5,8 +5,11 @@ import { canConfirmDeletion, deleteMemberAccount } from "@/lib/member-deletion";
 import { bindMemberReferrer, ensureMemberReferral, findReferrer, readReferralStudentNumber, referralCodePattern, type MemberReferral } from "@/lib/member-referrals";
 import { findRoutedArticle, getMiniArticlePreviewIds, isRetiredArticleNumber, MINI_ARTICLE_PREVIEW_COUNT } from "@/lib/article-routes";
 import { articleBookmarkStateQuery, type ArticleBookmarkState } from "@/lib/bookmarks";
+import { readArticleHighlights } from "@/lib/article-highlight-store";
 import { formatVersionLabel, getCachedChapters, getCachedSiteMeta } from "@/lib/cache";
 import { beijingDate } from "@/lib/points";
+import { DAILY_LEADERBOARD_SQL } from "@/lib/leaderboard";
+import { GX_DAILY_POINTS_PER_COIN, GX_DAILY_TOP_N } from "@/lib/gx-coins";
 import { avatarByUrl, avatarGroups } from "@/lib/avatars";
 import { readProfileRewards } from "@/lib/profile-rewards";
 import { essayExpert } from "@/lib/essay-expert";
@@ -358,9 +361,11 @@ mpApp.get("/articles/:series/:slug", async (c) => {
   const denial = await checkContentScrapeGuard(dbUser, user, "article", row.id, protectedRequest);
   if (denial) return contentLimitResponse(denial, true);
   const watermark = series === "blog" ? "" : await userWatermark(dbUser, user?.id, c.env.SESSION_SECRET);
+  const includeHighlights = user && series !== "blog" && c.req.query("includeHighlights") === "1";
+  if (includeHighlights) c.header("Cache-Control", "private, no-store");
 
   const orderBy = series === "blog" ? "ORDER BY published_date DESC, article_rowid ASC" : "ORDER BY number ASC, article_rowid ASC";
-  const [siblingsRes, viewRow, readDoneRow, bookmarkState] = await Promise.all([
+  const [siblingsRes, viewRow, readDoneRow, bookmarkState, highlights] = await Promise.all([
     db
       .prepare(`SELECT route_slug AS slug, title, number FROM routed_articles WHERE series = ? ${orderBy}`)
       .bind(series)
@@ -377,6 +382,9 @@ mpApp.get("/articles/:series/:slug", async (c) => {
           .first()
       : Promise.resolve(null),
     articleBookmarkStateQuery(dbUser, row.id, user?.id ?? null).first<ArticleBookmarkState>(),
+    includeHighlights
+      ? readArticleHighlights(dbUser, user.id, row.id).catch(() => null)
+      : Promise.resolve(null),
   ]);
 
   const list = siblingsRes.results || [];
@@ -408,6 +416,7 @@ mpApp.get("/articles/:series/:slug", async (c) => {
     readCompleted: Boolean(readDoneRow),
     bookmarked: Boolean(bookmarkState?.bookmarked),
     bookmarkCount: bookmarkState?.count ?? 0,
+    ...(highlights ? { highlights } : {}),
     prev,
     next,
   });
@@ -1098,17 +1107,8 @@ mpApp.get("/leaderboard", async (c) => {
       }>(),
     isLoggedIn
       ? dbUser
-          .prepare(
-            `SELECT pl.user_id, u.nickname, u.avatar_url, SUM(pl.delta) AS daily_points
-             FROM point_ledger pl
-             JOIN users u ON u.id = pl.user_id
-             WHERE u.role = 'learner' AND pl.biz_date = ? AND pl.delta > 0
-             GROUP BY pl.user_id
-             HAVING SUM(pl.delta) > 0
-             ORDER BY daily_points DESC, MAX(pl.created_at) ASC
-             LIMIT 5`
-          )
-          .bind(today)
+          .prepare(DAILY_LEADERBOARD_SQL)
+          .bind(today, 0, GX_DAILY_TOP_N)
           .all<{ user_id: string; nickname: string; avatar_url: string; daily_points: number }>()
       : Promise.resolve({ results: [] }),
     isLoggedIn
@@ -1117,9 +1117,9 @@ mpApp.get("/leaderboard", async (c) => {
             `SELECT gl.id, u.nickname, u.avatar_url AS avatarUrl, gl.biz_date, gl.rank_no, gl.daily_points, gl.delta
              FROM gx_coin_ledger gl
              JOIN users u ON u.id = gl.user_id
-             WHERE gl.event_type = 'daily_top5'
+             WHERE gl.event_type IN ('daily_top5', 'daily_top20')
              ORDER BY gl.biz_date DESC, gl.rank_no ASC
-             LIMIT 15`
+             LIMIT 20`
           )
           .all<{
             id: string;
@@ -1174,6 +1174,16 @@ mpApp.get("/leaderboard", async (c) => {
     }),
   }));
 
+  const dailyTop20 = dailyTopRes.results.map((row, i) => ({
+    rank: i + 1,
+    userId: row.user_id,
+    nickname: row.nickname,
+    avatarUrl: avatarByUrl(row.avatar_url)?.url,
+    dailyPoints: row.daily_points,
+    rewardGx: Math.round(row.daily_points * 10 / GX_DAILY_POINTS_PER_COIN) / 10,
+    isMe: user?.id === row.user_id,
+  }));
+
   return c.json({
     ok: true,
     isLoggedIn,
@@ -1191,18 +1201,12 @@ mpApp.get("/leaderboard", async (c) => {
         }
       : null,
     leaders,
-    dailyTop5: isLoggedIn
-      ? (dailyTopRes.results || []).map((r, i) => ({
-          rank: i + 1,
-          userId: r.user_id,
-          nickname: r.nickname,
-          avatarUrl: avatarByUrl(r.avatar_url)?.url,
-          dailyPoints: r.daily_points,
-          qualified: r.daily_points > 500,
-          gapToQualify: Math.max(0, 501 - r.daily_points),
-          isMe: user?.id === r.user_id,
-        }))
-      : [],
+    dailyTop20,
+    dailyTop5: dailyTop20.slice(0, 5).map((row) => ({
+      ...row,
+      qualified: row.dailyPoints > 500,
+      gapToQualify: Math.max(0, 501 - row.dailyPoints),
+    })),
     recentGxAwards: (recentGxRes.results || []).map(row => ({ ...row, avatarUrl: avatarByUrl(row.avatarUrl)?.url })),
   });
 });

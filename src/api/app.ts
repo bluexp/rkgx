@@ -20,6 +20,9 @@ import {
   verifyPassword,
 } from "@/lib/auth";
 import { mpApp } from "./mp";
+import { articleHighlightsApp } from "./article-highlights";
+import { personalArticleNotesApp } from "./personal-article-notes";
+import { developerConsoleApp, openApiApp } from "./developers";
 import { profileUpdateSchema, saveProfile } from "@/lib/profile-rewards";
 import { parseStudentNumber } from "@/lib/student-number";
 import { articleBookmarkStateQuery, type ArticleBookmarkState } from "@/lib/bookmarks";
@@ -38,10 +41,10 @@ import {
   GxPublicationKindSchema, GxPublicationSchema, GxWithdrawalSchema,
   listGxPublications, submitGxPublication, withdrawGxPublication,
 } from "@/lib/gx-publications";
-import { adjustUserGxCoins, settleDailyTop5GxCoins } from "@/lib/gx-coins";
+import { adjustUserGxCoins, dailyGxSettlementDate, settleDailyGxCoins } from "@/lib/gx-coins";
 import { invalidateLocalContentCache } from "@/lib/cache";
 import { bindMemberReferrer, ensureMemberReferral, findReferrer, readMemberReferral } from "@/lib/member-referrals";
-import { readMemberActivityStats } from "@/lib/member-activity";
+import { readMemberActivityStats, readMemberActivityTrend } from "@/lib/member-activity";
 import {
   checkContentScrapeGuard,
   checkRateLimit,
@@ -96,6 +99,7 @@ type Bindings = {
   SITE_ORIGIN: string;
   CONTENT_VERSION: string;
   SESSION_SECRET?: string;
+  ARTICLE_VIEW_SYNC_KEY?: string;
   DEV_MOCK_WECHAT?: string;
   WECHAT_MP_APP_ID?: string;
   WECHAT_MP_APP_SECRET?: string;
@@ -190,6 +194,10 @@ async function rateLimitLogin(db: D1Database, area: string, ip: string, account:
 }
 
 app.route("/v1/mp", mpApp);
+app.route("/v1/article-highlights", articleHighlightsApp);
+app.route("/v1/personal-notes", personalArticleNotesApp);
+app.route("/v1/developers", developerConsoleApp);
+app.route("/open/v1", openApiApp);
 
 // Health & content stats (reads synced versions live from site_meta)
 app.get("/v1/health", async (c) => {
@@ -1109,72 +1117,137 @@ type SearchRow = {
 // 4. Article Reading Stats & Errata Feedback
 // ============================================================
 
+const articleViewCursorSchema = z.object({
+  timestamp: z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/),
+  id: z.string().regex(/^(?:vw_[0-9a-f]{16})?$/),
+});
+const legacyArticleViewSchema = articleViewCursorSchema.extend({
+  id: z.string().regex(/^vw_[0-9a-f]{16}$/),
+  articleId: z.string().regex(/^(study|notes)-[0-9]+$/),
+  visitorKey: z.string().regex(/^(?:g:[0-9a-f]{16}|u:[A-Za-z0-9._-]{1,80})$/),
+});
+
+type ViewableArticle = { id: string; series: string; title: string; subject: string };
+
+function readArticleViewCount(db: D1Database, id: string) {
+  return db.prepare("SELECT view_count, unique_readers FROM article_stats WHERE article_id = ?")
+    .bind(id).first<{ view_count: number; unique_readers: number }>();
+}
+
+function articleViewStatements(db: D1Database, art: ViewableArticle, view: {
+  id: string; userId: string | null; visitorKey: string; timestamp: string;
+}, syncBatchId: string | null = null) {
+  const displayTitle = art.subject || art.title;
+  const checkBatch = syncBatchId
+    ? "AND EXISTS (SELECT 1 FROM article_view_sync_checkpoint WHERE source = 'rkgx.cc' AND batch_id = ?)"
+    : "";
+  return [
+    db.prepare(`INSERT INTO article_view_logs (id, article_id, series, title, user_id, visitor_key, created_at)
+      SELECT ?, ?, ?, ?, ?, ?, ?
+      WHERE NOT EXISTS (
+        SELECT 1 FROM article_view_logs WHERE article_id = ? AND visitor_key = ?
+          AND created_at BETWEEN datetime(?, '-30 minutes') AND datetime(?, '+30 minutes')
+      ) ${checkBatch}
+      ON CONFLICT(id) DO NOTHING`)
+      .bind(view.id, art.id, art.series, displayTitle, view.userId, view.visitorKey, view.timestamp,
+        art.id, view.visitorKey, view.timestamp, view.timestamp, ...(syncBatchId ? [syncBatchId] : [])),
+    db.prepare(`INSERT INTO article_stats (article_id, series, title, view_count, unique_readers, last_viewed_at)
+      SELECT ?, ?, ?, 1, NOT EXISTS (
+        SELECT 1 FROM article_view_logs WHERE article_id = ? AND visitor_key = ? AND id <> ?
+      ), ? WHERE changes() = 1
+      ON CONFLICT(article_id) DO UPDATE SET
+        series = excluded.series, title = excluded.title,
+        view_count = article_stats.view_count + 1,
+        unique_readers = article_stats.unique_readers + excluded.unique_readers,
+        last_viewed_at = max(article_stats.last_viewed_at, excluded.last_viewed_at)`)
+      .bind(art.id, art.series, displayTitle, art.id, view.visitorKey, view.id, view.timestamp),
+  ];
+}
+
+app.get("/v1/articles/:id/view", async (c) => {
+  const { id } = c.req.param();
+  const stat = await readArticleViewCount(c.env.DB_USER, id);
+  return c.json({ ok: true, viewCount: stat?.view_count ?? 0, uniqueReaders: stat?.unique_readers ?? 0 });
+});
+
 app.post("/v1/articles/:id/view", async (c) => {
   const articleId = c.req.param("id").trim().slice(0, 80);
   if (!articleId) return c.json({ error: "invalid_id" }, 400);
 
   const art = await c.env.DB_CONTENT.prepare(
     "SELECT id, series, title, subject FROM articles WHERE id = ? LIMIT 1"
-  )
-    .bind(articleId)
-    .first<{ id: string; series: string; title: string; subject: string }>();
+  ).bind(articleId).first<ViewableArticle>();
   if (!art) return c.json({ error: "not_found" }, 404);
 
-  const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
-  const ip = c.req.header("cf-connecting-ip") || c.req.header("x-forwarded-for") || "anon";
+  const db = c.env.DB_USER;
+  const user = await getSessionUser(db, c.req.header("cookie") || null, c.req.header("authorization") || null);
   const ua = (c.req.header("user-agent") || "").slice(0, 120);
-  const visitorKey = user
-    ? `u:${user.id}`
-    : `g:${(await sha256Hex(`${ip}|${ua}`)).slice(0, 16)}`;
+  const visitorKey = user ? `u:${user.id}` : `g:${(await sha256Hex(`${getClientIp(c.req.raw)}|${ua}`)).slice(0, 16)}`;
+  const view = {
+    id: `vw_${randomHex(8)}`, userId: user?.id ?? null, visitorKey,
+    timestamp: new Date().toISOString().slice(0, 19).replace("T", " "),
+  };
+  const [written] = await db.batch(articleViewStatements(db, art, view));
+  if (written.meta.changes) cachedSiteStats = undefined;
+  const stat = await readArticleViewCount(db, art.id);
+  return c.json({ ok: true, viewCount: stat?.view_count ?? 0, uniqueReaders: stat?.unique_readers ?? 0 });
+});
 
-  const recentRow = await c.env.DB_USER.prepare(
-    `SELECT id FROM article_view_logs
-     WHERE article_id = ? AND visitor_key = ? AND created_at >= datetime('now', '-30 minutes')
-     LIMIT 1`
-  )
-    .bind(art.id, visitorKey)
-    .first();
-
-  const displayTitle = art.subject || art.title;
-
-  if (!recentRow) {
-    const priorRow = await c.env.DB_USER.prepare(
-      `SELECT id FROM article_view_logs WHERE article_id = ? AND visitor_key = ? LIMIT 1`
-    )
-      .bind(art.id, visitorKey)
-      .first();
-    const isNewReader = priorRow ? 0 : 1;
-    const logId = `vw_${randomHex(8)}`;
-
-    await c.env.DB_USER.batch([
-      c.env.DB_USER.prepare(
-        `INSERT INTO article_view_logs (id, article_id, series, title, user_id, visitor_key, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, datetime('now'))`
-      ).bind(logId, art.id, art.series, displayTitle, user?.id || null, visitorKey),
-      c.env.DB_USER.prepare(
-        `INSERT INTO article_stats (article_id, series, title, view_count, unique_readers, last_viewed_at)
-         VALUES (?, ?, ?, 1, ?, datetime('now'))
-         ON CONFLICT(article_id) DO UPDATE SET
-           series = excluded.series,
-           title = excluded.title,
-           view_count = article_stats.view_count + 1,
-           unique_readers = article_stats.unique_readers + excluded.unique_readers,
-           last_viewed_at = datetime('now')`
-      ).bind(art.id, art.series, displayTitle, isNewReader),
-    ]);
+app.on(["GET", "POST"], "/v1/internal/article-view-sync", async (c) => {
+  const key = c.env.ARTICLE_VIEW_SYNC_KEY;
+  if (!key || !timingSafeEqual(c.req.header("authorization") || "", `Bearer ${key}`)) {
+    return c.json({ error: "not_found" }, 404);
   }
+  const db = c.env.DB_USER;
+  const current = await db.prepare(
+    "SELECT timestamp, event_id AS id FROM article_view_sync_checkpoint WHERE source = 'rkgx.cc'"
+  ).first<{ timestamp: string; id: string }>();
+  if (!current) return c.json({ error: "checkpoint_unavailable" }, 503);
+  if (c.req.method === "GET") return c.json(current);
 
-  const statRow = await c.env.DB_USER.prepare(
-    "SELECT view_count, unique_readers FROM article_stats WHERE article_id = ? LIMIT 1"
-  )
-    .bind(art.id)
-    .first<{ view_count: number; unique_readers: number }>();
-
-  return c.json({
-    ok: true,
-    viewCount: statRow?.view_count ?? 1,
-    uniqueReaders: statRow?.unique_readers ?? 1,
-  });
+  const payload = z.object({
+    after: articleViewCursorSchema,
+    views: z.array(legacyArticleViewSchema).min(1).max(24),
+  }).safeParse(await c.req.json().catch(() => null));
+  if (!payload.success) return c.json({ error: "invalid_batch" }, 400);
+  const { after, views } = payload.data;
+  if (current.timestamp !== after.timestamp || current.id !== after.id) return c.json({ error: "checkpoint_changed" }, 409);
+  let previous = `${after.timestamp}/${after.id}`;
+  for (const view of views) {
+    const cursor = `${view.timestamp}/${view.id}`;
+    if (cursor <= previous || !Number.isFinite(Date.parse(view.timestamp.replace(" ", "T") + "Z")) ||
+        Date.parse(view.timestamp.replace(" ", "T") + "Z") > Date.now()) return c.json({ error: "invalid_order" }, 400);
+    previous = cursor;
+  }
+  const ids = [...new Set(views.map((view) => view.articleId))];
+  const content = await c.env.DB_CONTENT.prepare(`SELECT id, series, title, subject FROM articles
+    WHERE series IN ('study', 'notes') AND id IN (${ids.map(() => "?").join(", ")})`)
+    .bind(...ids).all<ViewableArticle>();
+  const articles = new Map(content.results.map((article) => [article.id, article]));
+  if (articles.size !== ids.length) return c.json({ error: "unknown_legacy_article" }, 409);
+  const userIds = [...new Set(views.filter((v) => v.visitorKey.startsWith("u:")).map((v) => v.visitorKey.slice(2)))];
+  const users = userIds.length ? await db.prepare(`SELECT id FROM users WHERE id IN (${userIds.map(() => "?").join(", ")})`)
+    .bind(...userIds).all<{ id: string }>() : null;
+  const knownUsers = new Set(users?.results.map(({ id }) => id));
+  const last = views[views.length - 1];
+  const batchId = randomHex(16);
+  const statements = await Promise.all(views.map(async (view) => {
+    const claimedUser = view.visitorKey.startsWith("u:") ? view.visitorKey.slice(2) : null;
+    const userId = claimedUser && knownUsers.has(claimedUser) ? claimedUser : null;
+    const visitorKey = claimedUser && !userId
+      ? `legacy:${(await sha256Hex(view.visitorKey)).slice(0, 32)}` : view.visitorKey;
+    return articleViewStatements(db, articles.get(view.articleId)!, { ...view, userId, visitorKey }, batchId);
+  }));
+  const [advanced, ...results] = await db.batch([
+    db.prepare(`UPDATE article_view_sync_checkpoint SET timestamp = ?, event_id = ?, batch_id = ?
+      WHERE source = 'rkgx.cc' AND timestamp = ? AND event_id = ?`)
+      .bind(last.timestamp, last.id, batchId, after.timestamp, after.id),
+    ...statements.flat(),
+  ]);
+  if (!advanced.meta.changes) return c.json({ error: "checkpoint_changed" }, 409);
+  const imported = results.filter((_, index) => index % 2 === 0).reduce((sum, result) => sum + result.meta.changes, 0);
+  if (imported) cachedSiteStats = undefined;
+  return c.json({ ok: true, imported, duplicates: views.length - imported });
 });
 
 app.post("/v1/errata", async (c) => {
@@ -1389,61 +1462,8 @@ app.post("/v1/rewards/redeem", async (c) => {
 });
 
 // ============================================================
-// 6. Super-Admin Authentication & Management API
+// 6. Super-Admin Management API
 // ============================================================
-
-const AdminLoginSchema = z.object({
-  username: z.string().trim().min(2).max(40),
-  password: z.string().min(6).max(128),
-});
-
-app.post("/v1/admin/login", async (c) => {
-  const parsed = AdminLoginSchema.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ error: "请输入有效的管理员用户名与密码" }, 400);
-
-  if (!await rateLimitLogin(c.env.DB_USER, "admin", getClientIp(c.req), parsed.data.username)) {
-    return c.json({ error: "登录尝试过于频繁，请稍后再试。" }, 429, { "Retry-After": "300" });
-  }
-  const row = await c.env.DB_USER.prepare(
-    `SELECT a.username, a.user_id, a.password_hash, u.role, u.nickname
-     FROM admin_accounts a
-     JOIN users u ON u.id = a.user_id
-     WHERE a.username = ? LIMIT 1`
-  )
-    .bind(parsed.data.username)
-    .first<{ username: string; user_id: string; password_hash: string; role: string; nickname: string }>();
-
-  if (!row || row.role !== "admin") {
-    return c.json({ error: "用户名或密码错误" }, 401);
-  }
-
-  const valid = await verifyPassword(parsed.data.password, row.password_hash);
-  if (!valid) {
-    return c.json({ error: "用户名或密码错误" }, 401);
-  }
-
-  const nowIso = new Date().toISOString();
-  await c.env.DB_USER.prepare("UPDATE admin_accounts SET last_login_at = ? WHERE username = ?")
-    .bind(nowIso, row.username)
-    .run();
-
-  const sessionToken = await createSessionForUserId(
-    c.env.DB_USER,
-    row.user_id,
-    c.req.header("user-agent") || ""
-  );
-  const secure = new URL(c.req.url).protocol === "https:";
-  return new Response(
-    JSON.stringify({ ok: true, admin: { username: row.username, nickname: row.nickname, role: row.role } }),
-    {
-      status: 200,
-      headers: {
-        "Content-Type": "application/json; charset=utf-8",
-        "Set-Cookie": buildSessionCookie(sessionToken, secure),
-      },
-    }
-  );
-});
 
 async function requireAdmin(c: { env: Bindings; req: { header: (k: string) => string | undefined } }) {
   const user = await getSessionUser(c.env.DB_USER, c.req.header("cookie") || null, c.req.header("authorization") || null);
@@ -1455,6 +1475,12 @@ app.get("/v1/admin/analytics/member-activity", async (c) => {
   c.header("Cache-Control", "private, no-store");
   if (!await requireAdmin(c)) return c.json({ error: "forbidden" }, 403);
   return c.json(await readMemberActivityStats(c.env.DB_USER));
+});
+
+app.get("/v1/admin/analytics/member-activity/trend", async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  if (!await requireAdmin(c)) return c.json({ error: "forbidden" }, 403);
+  return c.json(await readMemberActivityTrend(c.env.DB_USER));
 });
 
 app.post("/v1/admin/content-watermark/lookup", async (c) => {
@@ -1673,8 +1699,12 @@ app.get("/v1/admin/overview", async (c) => {
 app.post("/v1/admin/gx-coins/settle", async (c) => {
   const admin = await requireAdmin(c);
   if (!admin) return c.json({ error: "forbidden" }, 403);
-  const body = (await c.req.json().catch(() => ({}))) as { bizDate?: string };
-  const result = await settleDailyTop5GxCoins(c.env.DB_USER, body.bizDate, "admin");
+  const body = z.object({ bizDate: z.string().optional() }).safeParse(await c.req.json().catch(() => ({})));
+  const bizDate = body.success && dailyGxSettlementDate(body.data.bizDate);
+  if (!bizDate) {
+    return c.json({ error: "请选择昨天或更早的有效日期。" }, 400);
+  }
+  const result = await settleDailyGxCoins(c.env.DB_USER, bizDate, "admin");
   return c.json({ ok: true, ...result });
 });
 
@@ -2841,8 +2871,15 @@ const PasswordAuthSchema = z.object({
   password: z.string().min(6, "密码至少 6 位").max(64, "密码最多 64 位"),
 });
 
+// Sign-in also accepts the lengths and characters used by legacy administrator credentials.
+const PasswordLoginSchema = z.object({
+  loginId: z.string().trim().min(2, "请输入账号").max(64, "账号最多 64 个字符")
+    .transform((value) => value.replace(/[A-Z]/g, (letter) => letter.toLowerCase())),
+  password: z.string().min(6, "密码至少 6 位").max(128, "密码最多 128 位"),
+});
+
 app.post("/v1/auth/password/login", async (c) => {
-  const parsed = PasswordAuthSchema.safeParse(await c.req.json().catch(() => null));
+  const parsed = PasswordLoginSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) {
     return c.json({ error: parsed.error.issues[0]?.message || "请输入正确的账号和密码" }, 400);
   }
@@ -2880,17 +2917,21 @@ app.post("/v1/auth/password/login", async (c) => {
     return c.json({ error: "账号或密码错误" }, 401);
   }
 
+  const miniapp = hasMiniappReferer(c.req.header("referer"), c.env.WECHAT_MINIAPP_APP_ID);
+  if (miniapp && row.role === "admin") {
+    return c.json({ error: "请在网站登录管理员账号" }, 403);
+  }
+
   const sessionToken = await createSessionForUserId(
     c.env.DB_USER,
     row.user_id,
     c.req.header("user-agent") || ""
   );
   const secure = new URL(c.req.url).protocol === "https:";
-  const miniapp = hasMiniappReferer(c.req.header("referer"), c.env.WECHAT_MINIAPP_APP_ID);
   return new Response(
     JSON.stringify({
       ok: true,
-      token: sessionToken,
+      ...(row.role !== "admin" ? { token: sessionToken } : {}),
       user: {
         id: row.user_id,
         nickname: row.nickname,
@@ -2910,6 +2951,7 @@ app.post("/v1/auth/password/login", async (c) => {
       status: 200,
       headers: {
         "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "private, no-store",
         ...(!miniapp ? { "Set-Cookie": buildSessionCookie(sessionToken, secure) } : {}),
       },
     }

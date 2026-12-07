@@ -1,4 +1,4 @@
-const posterFile = "gaoxiang-essay-expert-v1.png";
+const posterFile = "gaoxiang-essay-expert-v1.1.4.png";
 
 export const essayExpert = {
   name: "高项论文专家",

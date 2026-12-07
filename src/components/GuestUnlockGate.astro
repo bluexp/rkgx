@@ -30,12 +30,12 @@ const loginHref = `/login/?next=${encodeURIComponent(nextUrl)}`;
   >
     <LucideIcon name="lock" size={22} />
   </div>
-  <h2 class="serif" style="margin:0 0 8px;font-size:20px;color:var(--ink-primary);">{title}</h2>
-  <p style="margin:0 auto 20px;max-width:460px;font-size:13.5px;line-height:1.7;color:var(--ink-secondary);">
+  <h2 class="serif" style="margin:0 0 8px;font-size:1.25rem;color:var(--ink-primary);">{title}</h2>
+  <p style="margin:0 auto 20px;max-width:460px;font-size:0.84375rem;line-height:1.7;color:var(--ink-secondary);">
     {desc}
   </p>
   <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;">
-    <a href={loginHref} class="btn btn-wechat btn-sm" style="padding:0 18px;min-height:38px;font-size:14px;">
+    <a href={loginHref} class="btn btn-wechat btn-sm" style="padding:0 18px;min-height:38px;font-size:0.875rem;">
       微信登录 →
     </a>
     {backHref && (

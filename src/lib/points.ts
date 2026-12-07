@@ -291,7 +291,7 @@ export async function redeemReward(
     if (!available) return { ok: false, error: "礼品不存在或已下架", status: 404 };
     if (available.stock === 0) return { ok: false, error: "该礼品库存已兑完", status: 409 };
     const error = payMode === "gx"
-      ? `当前 GX 币不足（需 ${gxNeeded} 枚 GX 币）。当日学分超 500 且位列前 5 名，次日凌晨 01:00 自动发放 1 枚 GX 币！`
+      ? `当前 GX 币不足（需 ${gxNeeded} 枚 GX 币）。每日学分榜前 20 名次日 01:00 按 500 学分折合 1 GX 币发放。`
       : payMode === "both" ? `余额不足（需 ${gxNeeded} GX 币 + ${pointsNeeded} 学分），请继续冲榜攒币！`
       : `当前可用学分不足（需 ${pointsNeeded} 学分），请继续学习积累学分吧！`;
     return { ok: false, error, status: 400 };

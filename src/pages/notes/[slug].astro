@@ -5,6 +5,7 @@ import LearningConceptAssets from "@/components/LearningConceptAssets.astro";
 import ArticleMedia from "@/components/ArticleMedia.astro";
 import ArticleReadingHeader from "@/components/ArticleReadingHeader.astro";
 import ArticleReadAloud from "@/components/ArticleReadAloud.astro";
+import ArticleHighlights from "@/components/ArticleHighlights.astro";
 import { insertArticleMedia } from "@/lib/article-media";
 import { findRoutedArticle, isRetiredArticleNumber, MINI_ARTICLE_PREVIEW_COUNT, WEB_ARTICLE_PREVIEW_COUNT } from "@/lib/article-routes";
 import { annotateLearningArticle } from "@/lib/learning-concepts";
@@ -74,7 +75,7 @@ const content = isGuestLocked ? null : insertArticleMedia(
 <BaseLayout title={`${article.subject} · 教材改写版(${article.number})`} description={article.summary} activeNav="notes">
   <div class="wrap reading-layout">
     <aside class="sidebar-toc">
-      <div style="font-size:12px;font-weight:700;color:var(--ink-muted);margin-bottom:10px;">
+      <div style="font-size:0.75rem;font-weight:700;color:var(--ink-muted);margin-bottom:10px;">
         第 {article.chapter_code} 章改写版（{siblings.length} 篇）
       </div>
       <ul class="toc-list" style="border-left:none;padding-left:0;">
@@ -88,7 +89,7 @@ const content = isGuestLocked ? null : insertArticleMedia(
               >
                 <span class="mono" style="margin-right:6px;opacity:0.7;">#{s.number}</span>
                 {s.subject}
-                {sLocked && <span style="margin-left:4px;font-size:11px;">🔒</span>}
+                {sLocked && <span style="margin-left:4px;font-size:0.6875rem;">🔒</span>}
               </a>
             </li>
           );
@@ -146,21 +147,21 @@ const content = isGuestLocked ? null : insertArticleMedia(
         <>
           <LearningConceptAssets />
           <ArticleReadAloud />
-          <div class="prose" data-learning-content set:html={content.html} />
+          <ArticleHighlights html={content.html} articleId={article.id} accountId={user?.id} />
           <ArticleMedia panels={content.panels} />
 
           {article.practice_question && (
             <section class="card" style="margin-top:28px;background:var(--bg-subtle);">
               <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-                <h2 style="margin:0;font-size:17px;">随堂小测</h2>
+                <h2 style="margin:0;font-size:1.0625rem;">随堂小测</h2>
               </div>
-              <div style="white-space:pre-line;font-size:15px;line-height:1.8;margin-bottom:14px;">
+              <div style="white-space:pre-line;font-size:0.9375rem;line-height:1.8;margin-bottom:14px;">
                 {article.practice_question}
               </div>
               {article.practice_answer && (
                 <details style="background:var(--bg-surface);padding:12px 16px;border-radius:10px;border:1px solid var(--border-hairline);">
                   <summary style="cursor:pointer;font-weight:600;color:var(--brand);">查看答案与解析</summary>
-                  <p style="margin:10px 0 0;font-size:14.5px;line-height:1.75;">{watermarkText(article.practice_answer, watermark)}</p>
+                  <p style="margin:10px 0 0;font-size:0.90625rem;line-height:1.75;">{watermarkText(article.practice_answer, watermark)}</p>
                 </details>
               )}
             </section>

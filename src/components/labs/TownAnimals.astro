@@ -1,0 +1,264 @@
+---
+const animals = [
+  { id: "cat", name: "小猫" },
+  { id: "dog", name: "小狗" },
+  { id: "rabbit", name: "小兔" },
+  { id: "sparrow", name: "小麻雀" },
+];
+const birdLegs = ["hind far", "front"];
+const fourLegs = ["hind far", "front far", "hind", "front"];
+---
+
+<div class="town-animals" data-town-animals>
+  {animals.map(({ id, name }) => (
+    <div class:list={["town-animal", `town-animal-${id}`]}>
+      <button type="button" data-town-animal={id} aria-label={`查看${name}的鼓励`}>
+        <span class="town-animal-sprite" aria-hidden="true">
+          <span class="town-animal-anatomy">
+            {(id === "sparrow" ? birdLegs : fourLegs).map((leg) => (
+              <span class:list={["town-animal-leg", leg]}></span>
+            ))}
+            <img src={`/media/labs/animals/walk/${id}.webp`} alt="" width="160" loading="lazy" decoding="async" />
+          </span>
+        </span>
+      </button>
+      <p class="town-animal-note" data-town-animal-note role="status" aria-atomic="true"></p>
+    </div>
+  ))}
+</div>
+
+<script>
+  const encouragements = {
+    cat: ["先读懂一小节，也是在往前走。", "卡住了就歇一会儿，再慢慢读一遍。", "今天愿意坐下来学，已经很棒了。"],
+    dog: ["认真做完这一题，就又熟悉了一个考点。", "把刚弄懂的题记下来，给自己一个小小的肯定。", "今天学到这里，已经有收获啦！"],
+    rabbit: ["按自己的节奏学，一点一点来就好。", "遇到难题可以先做记号，等准备好了再回来。", "翻到下一页之前，夸夸刚才认真学习的自己。"],
+    sparrow: ["上次卡住的地方，今天也许就读通了。", "每一次回头复习，都是在把知识记得更牢。", "给自己留一点休息的时间，明天再继续。"],
+  };
+
+  for (const animals of document.querySelectorAll<HTMLElement>("[data-town-animals]")) {
+    let activeNote: HTMLElement | undefined;
+    let dismissTimer: number | undefined;
+    for (const button of animals.querySelectorAll<HTMLButtonElement>("[data-town-animal]")) {
+      const note = button.parentElement!.querySelector<HTMLElement>("[data-town-animal-note]")!;
+      const messages = encouragements[button.dataset.townAnimal as keyof typeof encouragements];
+      let last = -1;
+      button.addEventListener("click", () => {
+        const choice = Math.floor(Math.random() * (last < 0 ? messages.length : messages.length - 1));
+        last = choice >= last && last >= 0 ? choice + 1 : choice;
+
+        window.clearTimeout(dismissTimer);
+        if (activeNote && activeNote !== note) activeNote.textContent = "";
+        note.textContent = messages[last];
+        activeNote = note;
+        dismissTimer = window.setTimeout(() => {
+          note.textContent = "";
+          activeNote = undefined;
+        }, 4000);
+      });
+    }
+  }
+</script>
+
+<style>
+  .town-animals { position: absolute; inset: 0; pointer-events: none; }
+  .town-animal {
+    --animal-hit-size: clamp(44px, 6.1cqw, 74px);
+    --animal-sprite-size: 72%;
+    --animal-step: clamp(20px, 6.2cqw, 72px);
+    --animal-distance: var(--animal-step);
+    --animal-depth: clamp(12px, 3cqw, 34px);
+    --animal-pace: 8.4s;
+    --animal-stride: .7s;
+    --animal-delay: 0s;
+    --animal-facing: 1;
+    --animal-animation-state: running;
+    --animal-note-gap: 7px;
+    --animal-leg-height: clamp(5px, .86cqw, 11px);
+    --animal-leg-width: 12%;
+    --animal-leg-fur: #cf8446;
+    --animal-paw: #f2d5a8;
+    --animal-hind-hip: 29%;
+    --animal-front-hip: 72%;
+    position: absolute;
+    z-index: 3;
+    inline-size: var(--animal-hit-size);
+    block-size: var(--animal-hit-size);
+    animation: animal-roam var(--animal-pace) linear infinite var(--animal-delay) var(--animal-animation-state);
+  }
+  .town-animal button {
+    display: grid;
+    place-items: end center;
+    inline-size: 100%;
+    block-size: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    cursor: pointer;
+    pointer-events: auto;
+  }
+  .town-animal button:focus-visible { outline: 2px solid #115e3c; outline-offset: 2px; }
+  .town-animal-sprite {
+    position: relative;
+    display: block;
+    inline-size: var(--animal-sprite-size);
+    block-size: var(--animal-sprite-size);
+    animation: animal-face var(--animal-pace) step-end infinite var(--animal-delay) var(--animal-animation-state);
+  }
+  .town-animal-anatomy { position: absolute; inset: 0; }
+  .town-animal img {
+    position: absolute;
+    z-index: 1;
+    inset: auto 0 var(--animal-leg-height);
+    inline-size: 100%;
+    block-size: auto;
+  }
+  .town-animal-leg {
+    --leg-phase: 0s;
+    --hip: var(--animal-hind-hip);
+    --leg-width: var(--animal-leg-width);
+    position: absolute;
+    z-index: 2;
+    inset-block-end: 0;
+    inset-inline-start: calc(var(--hip) - var(--leg-width) / 2);
+    inline-size: var(--leg-width);
+    block-size: calc(var(--animal-leg-height) * 1.35);
+    border: 1px solid #644629;
+    border-radius: 38% 38% 44% 43%;
+    background: linear-gradient(var(--animal-leg-fur) 61%, var(--animal-paw) 63%);
+    transform-origin: 50% 19%;
+    animation: animal-stride var(--animal-stride) linear infinite calc(var(--animal-delay) + var(--leg-phase)) var(--animal-animation-state);
+  }
+  .town-animal-leg.front { --hip: var(--animal-front-hip); --leg-phase: calc(-.25 * var(--animal-stride)); }
+  .town-animal-leg.far {
+    --leg-phase: calc(-.5 * var(--animal-stride));
+    --hip: calc(var(--animal-hind-hip) + 5%);
+    z-index: 0;
+    filter: brightness(.76);
+  }
+  .town-animal-leg.front.far { --hip: calc(var(--animal-front-hip) + 5%); --leg-phase: calc(-.75 * var(--animal-stride)); }
+  .town-animal-dog {
+    --animal-pace: 9.6s;
+    --animal-stride: .8s;
+    --animal-delay: -1.6s;
+    --animal-facing: -1;
+    --animal-hind-hip: 24%;
+    --animal-front-hip: 70%;
+    --animal-leg-fur: #d29955;
+    --animal-paw: #f7dfb9;
+    inset: auto 1.5% 1% auto;
+  }
+  .town-animal-cat { inset: auto auto 1% 1.5%; }
+  .town-animal-rabbit, .town-animal-sparrow { display: none; }
+  .town-animal-rabbit {
+    --animal-sprite-size: 62%;
+    --animal-pace: 9.6s;
+    --animal-stride: .8s;
+    --animal-note-gap: 12px;
+    --animal-leg-height: clamp(4px, .65cqw, 8px);
+    --animal-leg-width: 17%;
+    --animal-leg-fur: #e7cdb2;
+    --animal-paw: #f5e0c4;
+    --animal-hind-hip: 27%;
+    inset: auto auto 1% 19%;
+  }
+  .town-animal-rabbit .town-animal-anatomy { animation: rabbit-hop var(--animal-stride) ease-out infinite var(--animal-delay) var(--animal-animation-state); }
+  .town-animal-rabbit .town-animal-leg { --leg-phase: 0s; animation-name: rabbit-kick; }
+  .town-animal-rabbit .town-animal-leg.front { --leg-width: 12%; --leg-phase: calc(-.18 * var(--animal-stride)); }
+  .town-animal-sparrow {
+    --animal-facing: -1;
+    --animal-sprite-size: 50%;
+    --animal-pace: 8.8s;
+    --animal-stride: .44s;
+    --animal-delay: -.88s;
+    --animal-leg-height: clamp(4px, .62cqw, 7px);
+    --animal-leg-width: 7%;
+    --animal-leg-fur: #aa7149;
+    --animal-paw: #d29d72;
+    --animal-hind-hip: 49%;
+    --animal-front-hip: 63%;
+    inset: auto 19% 1% auto;
+  }
+  .town-animal-sparrow .town-animal-leg.front { --leg-phase: 0s; }
+  :is(.town-animal-dog, .town-animal-sparrow) { --animal-distance: calc(-1 * var(--animal-step)); }
+  :global([data-town-active-scene="0"]) .town-animal-rabbit,
+  :global([data-town-active-scene="2"]) .town-animal-rabbit,
+  :global([data-town-active-scene="5"]) .town-animal-rabbit,
+  :global([data-town-active-scene="1"]) .town-animal-sparrow,
+  :global([data-town-active-scene="3"]) .town-animal-sparrow,
+  :global([data-town-active-scene="4"]) .town-animal-sparrow { display: block; }
+
+  :global([data-room="guide"]) .town-animals { inset: auto 0 0; block-size: var(--guide-floor); }
+  :global([data-room]) .town-animal { --animal-depth: clamp(8px, 2cqw, 24px); }
+  :global([data-room="guide"]) .town-animal-cat { inset: auto auto 6% 3%; }
+  :global([data-room="guide"]) .town-animal-dog { inset: auto 3% 6% auto; }
+
+  .town-animal-note {
+    position: absolute;
+    inset-block-end: calc(.85 * var(--animal-sprite-size) + var(--animal-note-gap));
+    inset-inline-start: 0;
+    inline-size: max-content;
+    max-inline-size: min(15rem, 68cqw);
+    margin: 0;
+    padding: 5px 10px;
+    border: 1px solid #a47d51;
+    border-radius: var(--radius-sm);
+    background: #fff3db;
+    color: #443123;
+    font-size: .8125rem;
+    line-height: 1.4;
+    text-align: center;
+  }
+  .town-animal-note::after {
+    content: "";
+    position: absolute;
+    inset-block-end: -5px;
+    inset-inline-start: calc(var(--animal-hit-size) / 2 - 5px);
+    inline-size: 8px;
+    block-size: 8px;
+    border-inline-end: 1px solid #a47d51;
+    border-block-end: 1px solid #a47d51;
+    background: #fff3db;
+    transform: rotate(45deg);
+    animation: animal-bubble-tail var(--animal-pace) step-end infinite var(--animal-delay) var(--animal-animation-state);
+  }
+  :is(.town-animal-dog, .town-animal-sparrow) .town-animal-note { inset-inline: auto 0; }
+  :is(.town-animal-dog, .town-animal-sparrow) .town-animal-note::after { inset-inline: auto calc(var(--animal-hit-size) / 2 - 5px); }
+  .town-animal-note:empty { opacity: 0; }
+  :global(.study-town[data-paused="true"]) .town-animal,
+  .town-animal:has(:focus-visible) { --animal-animation-state: paused; }
+  @media (hover: hover) {
+    .town-animal:hover { --animal-animation-state: paused; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :global(.study-town:not([data-paused="false"])) .town-animal { --animal-animation-state: paused; }
+  }
+  @keyframes animal-roam {
+    0%, 100% { translate: 0 0; }
+    23% { translate: calc(.46 * var(--animal-distance)) calc(-1 * var(--animal-depth)); }
+    50% { translate: var(--animal-distance) calc(-.43 * var(--animal-depth)); }
+    74% { translate: calc(.52 * var(--animal-distance)) calc(-.72 * var(--animal-depth)); }
+  }
+  @keyframes animal-stride {
+    0%, 100% { transform: rotate(-33deg); }
+    56% { transform: rotate(31deg); }
+    77% { transform: translateY(-25%) rotate(6deg); }
+  }
+  @keyframes rabbit-hop {
+    0%, 100% { translate: 0 0; }
+    36% { translate: 0 calc(-.7 * var(--animal-leg-height)); }
+  }
+  @keyframes rabbit-kick {
+    0%, 100% { transform: rotate(-16deg); }
+    32% { transform: rotate(49deg); }
+    60% { transform: translateY(-23%) rotate(-33deg); }
+  }
+  @keyframes animal-face {
+    0%, 100% { scale: var(--animal-facing) 1; }
+    50% { scale: calc(-1 * var(--animal-facing)) 1; }
+  }
+  @keyframes animal-bubble-tail {
+    0%, 100% { translate: calc(.18 * var(--animal-facing) * var(--animal-hit-size)) 0; }
+    50% { translate: calc(-.18 * var(--animal-facing) * var(--animal-hit-size)) 0; }
+  }
+</style>

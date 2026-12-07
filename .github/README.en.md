@@ -1,24 +1,32 @@
-[![Visit the GX study site at rkgx.cc](assets/study-guide.svg)](https://rkgx.cc/)
+[![Visit the GX study site](assets/study-guide.svg)](https://xxxtxmgls.com/)
 
 # RKGX · Information System Project Manager exam guide
 
 RKGX is a free Chinese-language study site for candidates taking China’s Information System Project Manager exam (软考高项). The study notes follow the fourth edition of the exam textbook. Start with the first chapter if you are new to the material, or go straight to a past paper if you are revising.
 
-**[Open the study site](https://rkgx.cc/)** · [Site guide in Chinese](https://rkgx.cc/blog/how-to-use-rkgx/) · [Deployment](#deployment) · [简体中文](../README.md)
+**[Open the study site](https://xxxtxmgls.com/)** · [Site guide in Chinese](https://xxxtxmgls.com/blog/how-to-use-rkgx/) · [Deployment](#deployment) · [简体中文](../README.md)
 
 ## Choose a starting point
 
 | Goal | Where to start |
 | --- | --- |
-| Understand the textbook | Read the [chapter notes](https://rkgx.cc/study/). For a different explanation or a worked example, try the [plain-language companion](https://rkgx.cc/notes/). |
-| Test what you know | Try the [chapter exercises](https://rkgx.cc/learn/) after reading, or choose a [past exam](https://rkgx.cc/exams/) and check the reasoning behind each answer. |
-| Revisit mistakes | Sign in to [retry questions you missed](https://rkgx.cc/review/). |
-| Work through a case | Pick a [past case study](https://rkgx.cc/exams/cases/) and outline your answer before reading the reference answer. |
-| Practise essay writing | Browse [essay prompts and writing notes](https://rkgx.cc/exams/essays/) with textbook page references. The 高项论文专家 assistant on WorkBuddy can review a draft or compare revisions. |
+| Understand the textbook | Read the [chapter notes](https://xxxtxmgls.com/study/). For a different explanation or a worked example, try the [plain-language companion](https://xxxtxmgls.com/notes/). |
+| Test what you know | Try the [chapter exercises](https://xxxtxmgls.com/learn/) after reading, or choose a [past exam](https://xxxtxmgls.com/exams/) and check the reasoning behind each answer. |
+| Revisit mistakes | Sign in to [retry questions you missed](https://xxxtxmgls.com/review/). |
+| Work through a case | Pick a [past case study](https://xxxtxmgls.com/exams/cases/) and outline your answer before reading the reference answer. |
+| Practise essay writing | Browse [essay prompts and writing notes](https://xxxtxmgls.com/exams/essays/) with textbook page references. The 高项论文专家 assistant on WorkBuddy can review a draft or compare revisions. |
+
+## Study Town and Labs
+
+Study Town appears below the study links for visitors and directly below the navigation after sign-in. Choose from six outdoor scenes and two study rooms, then click or tap a character to see their learning activity. Each character represents a learner active within the past 24 hours. The roster refreshes every five minutes, and each scene can show up to 40 learners per group. [Study Town](https://xxxtxmgls.com/#town)
+
+Sign in to see account nicknames, use 「找自己」 to find your character, or follow and send study partner requests to eligible learners. Following someone for the first time costs five study points. Detailed profiles are opt-in. [Study partners](https://xxxtxmgls.com/me/partners/)
+
+Labs includes Study Town and interactive exercises on the critical path, earned value and completion forecasts, and case change control. [Labs](https://xxxtxmgls.com/labs/)
 
 ## Study on your phone
 
-You can sample selected material before signing in. Scan the WeChat Mini Program code on the [site homepage](https://rkgx.cc/) and sign in with the same account to sync your progress and missed questions across devices.
+You can sample selected material before signing in. Scan the WeChat Mini Program code on the homepage and sign in with the same account to sync your progress and missed questions. After signing in, expand 「微信小程序与公众号」 to see the QR codes. [Homepage](https://xxxtxmgls.com/)
 
 ## Why I built RKGX
 
@@ -30,8 +38,8 @@ I want to keep this project open source, free, and focused on one exam. My aim i
 | --- | --- |
 | Pages and interactions | Astro 5 renders pages on the server. Preact powers interactive components such as quizzes and search. Both use TypeScript. |
 | API | The web app and the production WeChat Mini Program share the site's Hono HTTPS API. Zod validates request parameters. |
-| Data | Three Cloudflare D1 databases store study content, user records, and essay assistant releases. Drizzle describes the schemas, SQL migrations maintain them, and FTS5 powers full-text search. |
-| Hosting | Cloudflare Workers runs the application, Workers Static Assets serves build output, and Wrangler deploys both. The configuration also binds an R2 media bucket. |
+| Data | Separate databases store study content, user records, and essay assistant releases. Production uses D1-compatible SQLite bindings. The repository also supports Cloudflare D1. Drizzle describes the schemas, SQL migrations maintain them, and FTS5 powers full-text search. |
+| Hosting | Production runs on Tencent Cloud behind Nginx in a Workers-compatible runtime. The instructions below cover local development and deployment to your own Cloudflare account. |
 
 ## Deployment
 

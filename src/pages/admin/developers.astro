@@ -1,0 +1,148 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import { denyAdminPage } from "@/lib/auth";
+import { readDeveloperAnalytics } from "@/lib/developer-analytics";
+import { formatStudentNumber } from "@/lib/student-number";
+
+const admin = Astro.locals.user;
+if (admin?.role !== "admin") {
+  return denyAdminPage(admin, Astro.url);
+}
+Astro.response.headers.set("Cache-Control", "private, no-store");
+
+const rawPage = Astro.url.searchParams.get("page") ?? "";
+const page = /^[1-9]\d{0,5}$/.test(rawPage) ? Number(rawPage) : 1;
+const path = "/admin/developers/";
+const pageHref = (number: number) => number === 1 ? path : `${path}?page=${number}`;
+const analytics = await readDeveloperAnalytics(Astro.locals.runtime.env.DB_USER, page).catch((error: unknown) => {
+  console.error("Unable to load developer analytics", error instanceof Error ? error.name : "UnknownError");
+  Astro.response.status = 503;
+  return null;
+});
+if (analytics && page > analytics.pages) return Astro.redirect(pageHref(analytics.pages));
+
+const number = new Intl.NumberFormat("zh-CN");
+const dateTime = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Shanghai" });
+const today = analytics?.days[0];
+const metrics = [
+  { label: "累计注册", value: analytics?.total },
+  { label: "今日新增", value: today?.registrations },
+  { label: "今日活跃", value: today?.active },
+  { label: "今日调用", value: today?.requests },
+];
+---
+
+<BaseLayout title="开发者统计" activeNav="me" wrapMobileHeader>
+  <div class="wrap analytics-page">
+    <a class="analytics-back" href="/admin/">返回管理后台</a>
+    <header class="analytics-header">
+      <h1>开发者统计</h1>
+      <p>按北京时间统计。通过密钥鉴权并计入配额的请求计为调用。</p>
+    </header>
+
+    {analytics ? (
+      <>
+        <dl class="analytics-metrics">
+          {metrics.map(({ label, value }) => (
+            <div><dt>{label}</dt><dd class="tabular">{number.format(value ?? 0)}</dd></div>
+          ))}
+        </dl>
+
+        <section class="analytics-section" aria-labelledby="developer-trend-heading">
+          <h2 id="developer-trend-heading">近 14 天趋势</h2>
+          <p>启用前的调用记录按每个账号可恢复的最近一天计入。</p>
+          <div class="analytics-table" role="region" aria-label="每日趋势表" tabindex="0">
+            <table aria-labelledby="developer-trend-heading">
+              <thead><tr><th scope="col">日期</th><th scope="col">新增注册</th><th scope="col">活跃账号</th><th scope="col">API 调用</th></tr></thead>
+              <tbody>
+                {analytics.days.map((day) => (
+                  <tr>
+                    <th scope="row"><time datetime={day.date}>{day.date}</time></th>
+                    <td>{number.format(day.registrations)}</td>
+                    <td>{number.format(day.active)}</td>
+                    <td>{number.format(day.requests)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="analytics-section" id="developers" aria-labelledby="developer-list-heading">
+          <h2 id="developer-list-heading">已注册开发者</h2>
+          {analytics.developers.length === 0 ? <p>还没有开发者注册。</p> : (
+            <div class="analytics-table analytics-accounts" role="region" aria-label="开发者明细表" tabindex="0">
+              <table aria-labelledby="developer-list-heading">
+                <thead>
+                  <tr><th scope="col">账号</th><th scope="col">注册时间</th><th scope="col">有效密钥</th><th scope="col">今日调用</th><th scope="col">近 14 天调用</th><th scope="col">最近调用</th></tr>
+                </thead>
+                <tbody>
+                  {analytics.developers.map((developer) => (
+                    <tr>
+                      <th scope="row">
+                        <strong>{developer.nickname}</strong>
+                        {developer.studentNumber !== null && <small>学号 {formatStudentNumber(developer.studentNumber)}</small>}
+                      </th>
+                      <td><time datetime={developer.registeredAt}>{dateTime.format(new Date(developer.registeredAt))}</time></td>
+                      <td>{number.format(developer.keyCount)}</td>
+                      <td>{number.format(developer.todayRequests)}</td>
+                      <td>{number.format(developer.recentRequests)}</td>
+                      <td>{developer.lastCallMinute > 0 ? dateTime.format(developer.lastCallMinute * 60_000) : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {analytics.pages > 1 && (
+            <nav class="analytics-pages" aria-label="开发者列表分页">
+              {page > 1 && <a href={`${pageHref(page - 1)}#developers`}>上一页</a>}
+              <span class="tabular">第 {page} / {analytics.pages} 页</span>
+              {page < analytics.pages && <a href={`${pageHref(page + 1)}#developers`}>下一页</a>}
+            </nav>
+          )}
+        </section>
+      </>
+    ) : <p role="alert">开发者统计暂时无法加载，请稍后刷新。</p>}
+  </div>
+</BaseLayout>
+
+<style>
+  .analytics-page { max-width: 1060px; padding-block: 32px 64px; }
+  .analytics-back, .analytics-pages a { color: var(--brand); }
+  .analytics-header { margin: 16px 0 24px; }
+  h1 { margin: 0; font-size: clamp(1.875rem, calc(5vw * var(--font-scale)), 2.75rem); line-height: 1.2; }
+  h2 { margin: 0 0 8px; font-size: 1.3125rem; }
+  p { margin: 8px 0; color: var(--ink-secondary); }
+  .analytics-metrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin: 0;
+    padding: 24px 0;
+    border-top: 1px solid var(--border-hairline);
+  }
+  dt { font-size: 0.875rem; color: var(--ink-secondary); }
+  dd { margin: 4px 0 0; font-size: 1.875rem; line-height: 1.2; font-weight: 800; color: var(--brand); }
+  .analytics-section { border-top: 1px solid var(--border-hairline); padding: 24px 0; }
+  .analytics-section p { font-size: 0.875rem; }
+  .analytics-table { overflow-x: auto; margin-top: 12px; }
+  .analytics-table:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 0.875rem; }
+  th, td {
+    border-bottom: 1px solid var(--border-hairline);
+    padding: 10px 8px;
+    text-align: left;
+    vertical-align: top;
+    white-space: nowrap;
+  }
+  thead th { color: var(--ink-secondary); font-weight: 700; }
+  tbody th { font-weight: 500; }
+  .analytics-accounts th:first-child { min-width: 112px; max-width: 200px; white-space: normal; overflow-wrap: anywhere; }
+  .analytics-accounts small { display: block; color: var(--ink-secondary); }
+  .analytics-pages { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; margin-top: 16px; }
+  #developers { scroll-margin-top: calc(var(--site-header-height) + 16px); }
+  @media (min-width: 768px) {
+    .analytics-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
+</style>

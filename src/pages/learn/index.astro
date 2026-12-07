@@ -50,7 +50,7 @@ const firstQuestion = list.find((q) => !freeIds || freeIds.has(q.id));
   <section class="wrap section-block">
     <div class="section-head">
       <div>
-        <h1 class="serif" style="margin:0;font-size:28px;">
+        <h1 class="serif" style="margin:0;font-size:1.75rem;">
           第 {currentChapter?.code} 章 · {currentChapter?.title}
         </h1>
         <p class="section-sub">
@@ -86,7 +86,7 @@ const firstQuestion = list.find((q) => !freeIds || freeIds.has(q.id));
         <a href={`/learn/?chapter=${activeChapter}&bank=original`} class:list={["pill-link", { active: bankFilter === "original" }]}>原创题</a>
       </div>
       {studyLinks.length > 0 && (
-        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;">
+        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:0.8125rem;">
           <span style="color:var(--ink-muted);">本章笔记：</span>
           {studyLinks.slice(0, 4).map((s) => (
             <a href={`/study/${s.slug}/`} class="badge badge-muted">{s.subject}</a>
@@ -119,7 +119,7 @@ const firstQuestion = list.find((q) => !freeIds || freeIds.has(q.id));
               <span class="q-num">{locked ? "🔒" : String(idx + 1).padStart(2, "0")}</span>
               <div>
                 <div class="q-row-stem">{questionListStem(q.stem, locked)}</div>
-                <div style="font-size:11.5px;color:var(--ink-muted);margin-top:3px;">
+                <div style="font-size:0.71875rem;color:var(--ink-muted);margin-top:3px;">
                   {q.bank_type === "original" ? "原创题" : "历年真题"} · {q.source_label}
                   {record && <> · <span class="q-attempt-count">已做 {record.count} 次</span></>}
                 </div>

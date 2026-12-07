@@ -3,6 +3,7 @@ import WeChatLoginDemo from "./WeChatLoginDemo";
 
 interface Props {
   nextUrl: string;
+  initialTab: "wechat" | "password";
   accountName: string;
   inWeChat: boolean;
   mpOAuthEnabled: boolean;
@@ -20,6 +21,7 @@ const ERROR_TEXT: Record<string, string> = {
 
 export default function WeChatLoginCard({
   nextUrl,
+  initialTab,
   accountName,
   inWeChat,
   mpOAuthEnabled,
@@ -27,7 +29,7 @@ export default function WeChatLoginCard({
   devMockEnabled,
   errorCode,
 }: Props) {
-  const [tab, setTab] = useState<"wechat" | "password">("wechat");
+  const [tab, setTab] = useState(initialTab);
   const [resetFlow, setResetFlow] = useState(false);
   const [showDemo, setShowDemo] = useState(false);
 
@@ -184,7 +186,7 @@ export default function WeChatLoginCard({
         <button
           type="button"
           onClick={() => setTab("wechat")}
-          style={`height:34px;border:0;border-radius:9px;font-size:13.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:all 0.15s;${
+          style={`height:34px;border:0;border-radius:9px;font-size:0.84375rem;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:all 0.15s;${
             tab === "wechat"
               ? "background:var(--bg-surface);color:var(--ink-primary);box-shadow:var(--shadow-xs);"
               : "background:transparent;color:var(--ink-muted);"
@@ -208,7 +210,7 @@ export default function WeChatLoginCard({
             setTab("password");
             setPwError("");
           }}
-          style={`height:34px;border:0;border-radius:9px;font-size:13.5px;font-weight:600;cursor:pointer;transition:all 0.15s;${
+          style={`height:34px;border:0;border-radius:9px;font-size:0.84375rem;font-weight:600;cursor:pointer;transition:all 0.15s;${
             tab === "password"
               ? "background:var(--bg-surface);color:var(--ink-primary);box-shadow:var(--shadow-xs);"
               : "background:transparent;color:var(--ink-muted);"
@@ -219,14 +221,14 @@ export default function WeChatLoginCard({
       </div>
 
       {authError && (
-        <div role="alert" style="margin-bottom:16px;padding:10px 12px;border-radius:10px;background:var(--err-soft);color:var(--err);font-size:13px;">
+        <div role="alert" style="margin-bottom:16px;padding:10px 12px;border-radius:10px;background:var(--err-soft);color:var(--err);font-size:0.8125rem;">
           {authError}
         </div>
       )}
 
       {tab === "wechat" ? (
         <div>
-          <p style="margin:0 0 18px;font-size:13px;color:var(--ink-muted);">
+          <p style="margin:0 0 18px;font-size:0.8125rem;color:var(--ink-muted);">
             {resetFlow
               ? "微信验证后自动进入个人中心重置密码"
               : "保存学习进度、收藏与错题本"}
@@ -236,7 +238,7 @@ export default function WeChatLoginCard({
             <a
               href={`/api/v1/auth/wechat/start?mode=${oauthMode}&next=${encodeURIComponent(nextUrl)}`}
               class="btn btn-wechat"
-              style="width:100%;min-height:44px;font-size:15px;"
+              style="width:100%;min-height:44px;font-size:0.9375rem;"
             >
               {inWeChat ? "微信一键登录" : "微信扫码登录"}
             </a>
@@ -252,7 +254,7 @@ export default function WeChatLoginCard({
                 />
               </div>
 
-              <div style="width:100%;margin:14px 0 12px;text-align:left;font-size:12.5px;color:var(--ink-secondary);line-height:1.65;display:grid;gap:4px;">
+              <div style="width:100%;margin:14px 0 12px;text-align:left;font-size:0.78125rem;color:var(--ink-secondary);line-height:1.65;display:grid;gap:4px;">
                 <div>
                   <strong style="color:var(--ink-primary);">① </strong>
                   {inWeChat ? "长按识别" : "微信扫码"}进入公众号「{accountName}」
@@ -267,7 +269,7 @@ export default function WeChatLoginCard({
               <div style="width:100%;padding:10px 14px;border-radius:12px;background:rgba(7,193,96,0.06);border:1px solid rgba(7,193,96,0.22);display:flex;align-items:center;justify-content:space-between;gap:10px;">
                 <div
                   class="mono tabular"
-                  style={`font-size:24px;font-weight:700;letter-spacing:0.18em;padding-left:4px;color:${
+                  style={`font-size:1.5rem;font-weight:700;letter-spacing:0.18em;padding-left:4px;color:${
                     canRefreshCode ? "var(--ink-muted)" : "var(--wechat)"
                   };`}
                 >
@@ -285,7 +287,7 @@ export default function WeChatLoginCard({
                 )}
               </div>
 
-              <div style="margin-top:12px;font-size:12px;color:var(--ink-muted);display:flex;align-items:center;justify-content:center;gap:6px;">
+              <div style="margin-top:12px;font-size:0.75rem;color:var(--ink-muted);display:flex;align-items:center;justify-content:center;gap:6px;">
                 {pollStatus === "pending" && (
                   <>
                     <span style="width:6px;height:6px;border-radius:999px;background:var(--wechat);display:inline-block;" />
@@ -301,7 +303,7 @@ export default function WeChatLoginCard({
                 <button
                   type="button"
                   onClick={() => setShowDemo((v) => !v)}
-                  style="border:0;background:none;padding:4px 8px;font-size:12.5px;color:var(--brand);cursor:pointer;display:inline-flex;align-items:center;gap:5px;"
+                  style="border:0;background:none;padding:4px 8px;font-size:0.78125rem;color:var(--brand);cursor:pointer;display:inline-flex;align-items:center;gap:5px;"
                 >
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                     <circle cx="12" cy="12" r="10" />
@@ -316,17 +318,13 @@ export default function WeChatLoginCard({
           )}
         </div>
       ) : (
-        /* TAB 2: Optional Username / Email + Password (WeChat-verified learners bind in /me/) */
         <form onSubmit={submitPasswordAuth} style="display:grid;gap:12px;text-align:left;">
-          <p style="margin:0 0 4px;font-size:13px;color:var(--ink-muted);text-align:center;">
-            使用在个人中心绑定的自定义账号密码登录
-          </p>
-
           <div>
-            <label style="display:block;font-size:12.5px;color:var(--ink-secondary);margin-bottom:5px;">
+            <label for="login-id" style="display:block;font-size:0.78125rem;color:var(--ink-secondary);margin-bottom:5px;">
               用户名或邮箱
             </label>
             <input
+              id="login-id"
               type="text"
               required
               autoComplete="username"
@@ -338,10 +336,11 @@ export default function WeChatLoginCard({
           </div>
 
           <div>
-            <label style="display:block;font-size:12.5px;color:var(--ink-secondary);margin-bottom:5px;">
+            <label for="login-password" style="display:block;font-size:0.78125rem;color:var(--ink-secondary);margin-bottom:5px;">
               密码
             </label>
             <input
+              id="login-password"
               type="password"
               required
               minLength={6}
@@ -354,7 +353,7 @@ export default function WeChatLoginCard({
           </div>
 
           {pwError && (
-            <div style="padding:9px 12px;border-radius:9px;background:var(--err-soft);color:var(--err);font-size:12.5px;">
+            <div style="padding:9px 12px;border-radius:9px;background:var(--err-soft);color:var(--err);font-size:0.78125rem;">
               {pwError}
             </div>
           )}
@@ -363,7 +362,7 @@ export default function WeChatLoginCard({
             {pwBusy ? "登录中…" : "登录"}
           </button>
 
-          <p style="margin:4px 0 0;font-size:12px;color:var(--ink-muted);text-align:center;line-height:1.6;">
+          <p style="margin:4px 0 0;font-size:0.75rem;color:var(--ink-muted);text-align:center;line-height:1.6;">
             首次使用请先通过左侧
             <button
               type="button"

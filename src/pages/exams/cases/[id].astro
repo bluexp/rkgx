@@ -87,7 +87,7 @@ const review = item.review_json
       </div>
 
       <h1 class="article-h1">{item.topic}</h1>
-      <p style="margin:0 0 18px;font-size:14px;color:var(--ink-muted);">{item.label}</p>
+      <p style="margin:0 0 18px;font-size:0.875rem;color:var(--ink-muted);">{item.label}</p>
 
       {isGuestLocked ? (
         <GuestUnlockGate
@@ -100,10 +100,10 @@ const review = item.review_json
       ) : (
         <>
           <details open style="background:var(--bg-subtle);border-radius:14px;padding:18px 20px;border:1px solid var(--border-hairline);">
-            <summary style="cursor:pointer;font-weight:700;font-size:15px;color:var(--brand);margin-bottom:10px;">
+            <summary style="cursor:pointer;font-weight:700;font-size:0.9375rem;color:var(--brand);margin-bottom:10px;">
               案例背景与问题（点击可收起）
             </summary>
-            <div style="white-space:pre-line;font-size:15px;line-height:1.85;color:var(--ink-primary);">
+            <div style="white-space:pre-line;font-size:0.9375rem;line-height:1.85;color:var(--ink-primary);">
               {item.stem}
             </div>
           </details>
@@ -136,8 +136,8 @@ const review = item.review_json
 
           {review?.checks && review.checks.length > 0 && (
             <section class="card" style="margin-top:20px;background:var(--ok-soft);border-color:rgba(13,122,95,0.22);">
-              <h2 style="margin:0 0 10px;font-size:16px;color:var(--ok);">计算过程与答题说明</h2>
-              <ul style="margin:0;padding-left:20px;font-size:14px;line-height:1.8;">
+              <h2 style="margin:0 0 10px;font-size:1rem;color:var(--ok);">计算过程与答题说明</h2>
+              <ul style="margin:0;padding-left:20px;font-size:0.875rem;line-height:1.8;">
                 {review.checks.map((ck) => (
                   <li>
                     <strong>问题 {ck.part}：</strong>

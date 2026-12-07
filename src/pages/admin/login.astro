@@ -1,14 +1,11 @@
 ---
-import BaseLayout from "@/layouts/BaseLayout.astro";
-import AdminLoginForm from "@/components/AdminLoginForm";
+import { passwordLoginUrl } from "@/lib/auth";
 
-if (Astro.locals.user?.role === "admin") {
-  return Astro.redirect("/admin/");
-}
+return new Response(null, {
+  status: 303,
+  headers: {
+    Location: Astro.locals.user?.role === "admin" ? "/admin/" : passwordLoginUrl("/admin/"),
+    "Cache-Control": "private, no-store",
+  },
+});
 ---
-
-<BaseLayout title="超级管理员登录" activeNav="me">
-  <section class="wrap" style="padding:56px 18px 72px;">
-    <AdminLoginForm client:load />
-  </section>
-</BaseLayout>

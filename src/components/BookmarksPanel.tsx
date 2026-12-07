@@ -48,7 +48,7 @@ export default function BookmarksPanel() {
   return (
     <div class="card" style="margin-bottom:28px;">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;">
-        <h2 style="margin:0;font-size:18px;">我的收藏 ({items.length})</h2>
+        <h2 style="margin:0;font-size:1.125rem;">我的收藏 ({items.length})</h2>
         <div style="display:flex;flex-wrap:wrap;gap:6px;">
           {(
             [
@@ -63,7 +63,7 @@ export default function BookmarksPanel() {
               key={code}
               type="button"
               class={`pill-link ${filter === code ? "active" : ""}`}
-              style="padding:4px 11px;font-size:12.5px;"
+              style="padding:4px 11px;font-size:0.78125rem;"
               onClick={() => setFilter(code)}
             >
               {label}
@@ -73,9 +73,9 @@ export default function BookmarksPanel() {
       </div>
 
       {loading ? (
-        <p style="margin:0;font-size:13.5px;color:var(--ink-muted);">正在加载收藏记录…</p>
+        <p style="margin:0;font-size:0.84375rem;color:var(--ink-muted);">正在加载收藏记录…</p>
       ) : visible.length === 0 ? (
-        <p style="margin:0;font-size:13.5px;color:var(--ink-muted);">
+        <p style="margin:0;font-size:0.84375rem;color:var(--ink-muted);">
           {items.length === 0
             ? "还没有收藏。看笔记或做题时点右上角「☆ 收藏」，就会保存在这里。"
             : "该分类下暂无收藏。"}
@@ -93,17 +93,17 @@ export default function BookmarksPanel() {
                   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
                     <span class={`badge ${badge.cls}`}>{badge.label}</span>
                     {item.subtitle && (
-                      <span style="font-size:12px;color:var(--ink-muted);">{item.subtitle}</span>
+                      <span style="font-size:0.75rem;color:var(--ink-muted);">{item.subtitle}</span>
                     )}
                   </div>
-                  <div style="font-size:14.5px;font-weight:600;color:var(--ink-primary);line-height:1.45;">
+                  <div style="font-size:0.90625rem;font-weight:600;color:var(--ink-primary);line-height:1.45;">
                     {item.title}
                   </div>
                 </a>
                 <button
                   type="button"
                   class="btn btn-ghost btn-sm"
-                  style="font-size:12px;color:var(--ink-muted);"
+                  style="font-size:0.75rem;color:var(--ink-muted);"
                   onClick={() => removeItem(item)}
                 >
                   取消收藏

@@ -3,8 +3,7 @@ import { z } from "zod";
 import { essayPath, readEssayMaterial, searchEssayMaterials } from "@/lib/essay-materials";
 
 const protocolVersions = ["2025-11-25", "2025-06-18", "2025-03-26"];
-const origin = "https://rkgx.cc";
-const allowedOrigins = new Set([origin, "https://workbuddy.cn", "https://www.workbuddy.cn", "https://open.workbuddy.cn"]);
+const allowedOrigins = new Set(["https://rkgx.cc", "https://workbuddy.cn", "https://www.workbuddy.cn", "https://open.workbuddy.cn"]);
 const idPattern = /^20\d{2}-[12]-\d+-essay$/;
 const searchArgs = z.object({
   query: z.string().trim().min(2).max(100).optional(),
@@ -60,8 +59,9 @@ function toolResult(value: object) {
 }
 
 export const ALL: APIRoute = async ({ request, locals }) => {
+  const siteOrigin = new URL(locals.runtime.env.SITE_ORIGIN || request.url).origin;
   const clientOrigin = request.headers.get("Origin");
-  if (clientOrigin && !allowedOrigins.has(clientOrigin)) {
+  if (clientOrigin && clientOrigin !== siteOrigin && !allowedOrigins.has(clientOrigin)) {
     return rpcError(null, -32000, "Origin not allowed", 403);
   }
   if (request.method !== "POST") {
@@ -106,14 +106,14 @@ export const ALL: APIRoute = async ({ request, locals }) => {
     const filter = searchArgs.safeParse(args);
     if (!filter.success) return rpcError(id, -32602, "Invalid search arguments");
     const papers = await searchEssayMaterials(db, filter.data);
-    return reply(toolResult({ papers: papers.map(paper => ({ ...paper, url: origin + essayPath(paper.id) })) }));
+    return reply(toolResult({ papers: papers.map(paper => ({ ...paper, url: siteOrigin + essayPath(paper.id) })) }));
   }
   if (params?.name === "read_essay_material") {
     const input = readArgs.safeParse(args);
     if (!input.success) return rpcError(id, -32602, "Invalid material ID");
     const paper = await readEssayMaterial(db, input.data.id);
     return reply(toolResult({
-      paper: paper ? { ...paper, textbook: "信息系统项目管理师教程（第4版）", url: origin + essayPath(paper.id) } : null,
+      paper: paper ? { ...paper, textbook: "信息系统项目管理师教程（第4版）", url: siteOrigin + essayPath(paper.id) } : null,
     }));
   }
   return rpcError(id, -32602, "Unknown tool");

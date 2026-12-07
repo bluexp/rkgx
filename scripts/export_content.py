@@ -258,6 +258,7 @@ def export_notes(series_slug: str, default_version: str = "") -> list[dict]:
 def export_blog() -> list[dict]:
     posts = read_json(SYNC_DIR / "blog-posts.json")
     out = []
+    covers = {}
     PUBLIC_BLOG_MEDIA.mkdir(parents=True, exist_ok=True)
     for post in posts:
         slug = post["slug"]
@@ -274,6 +275,10 @@ def export_blog() -> list[dict]:
             for img in src_img_dir.iterdir():
                 if img.is_file() and img.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp", ".svg"):
                     shutil.copy2(img, dst_img_dir / img.name)
+            cover = next((src_img_dir / name for name in ("cover.webp", "cover.jpg", "cover.jpeg", "cover.png")
+                          if (src_img_dir / name).is_file()), None)
+            if cover is not None:
+                covers[slug] = {"src": f"/media/blog/{slug}/{cover.name}", "alt": post.get("cover_alt", "")}
 
         # Extract summary & convert markdown body to clean HTML
         summary = ""
@@ -336,7 +341,7 @@ def export_blog() -> list[dict]:
                     t,
                 )
                 t = re.sub(
-                    r"\[([^\]]+)\]\((/[A-Za-z0-9_./?=&-]*)\)",
+                    r"\[([^\]]+)\]\((/(?!/)[A-Za-z0-9_./?=&#-]*)\)",
                     r'<a href="\2">\1</a>',
                     t,
                 )
@@ -377,6 +382,9 @@ def export_blog() -> list[dict]:
             "practice_answer": "",
             "textbook_ref": "",
         })
+    (CLOUD_APP / "src" / "lib" / "blog-covers.json").write_text(
+        json.dumps(covers, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
     return out
 
 

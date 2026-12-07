@@ -1,24 +1,32 @@
-[![GX 软考高项自学站官网，rkgx.cc](.github/assets/study-guide.svg)](https://rkgx.cc/)
+[![GX 软考高项自学站官网](.github/assets/study-guide.svg)](https://xxxtxmgls.com/)
 
-# 软考高项自学站 · rkgx.cc
+# 软考高项自学站 · xxxtxmgls.com
 
 面向**信息系统项目管理师**考生的免费自学网站。学习内容按《信息系统项目管理师教程（第 4 版）》编排。第一次备考，可以从第 1 章的笔记读起。正在冲刺，可以直接选一套历年真题，或练习案例分析和论文。
 
-**[进入自学站](https://rkgx.cc/)** · [网站使用指南](https://rkgx.cc/blog/how-to-use-rkgx/) · [部署方法](#部署方法) · [English overview](.github/README.en.md)
+**[进入自学站](https://xxxtxmgls.com/)** · [网站使用指南](https://xxxtxmgls.com/blog/how-to-use-rkgx/) · [部署方法](#部署方法) · [English overview](.github/README.en.md)
 
 ## 选一个入口开始
 
 | 学习目标 | 入口与用法 |
 | --- | --- |
-| 读懂教材 | 按章读[学习笔记](https://rkgx.cc/study/)。遇到抽象概念时，翻到[教材改写版](https://rkgx.cc/notes/)看解释和例子。 |
-| 检验掌握程度 | 学完一章，做一组[章节练习](https://rkgx.cc/learn/)。想按考期练习时，从[历年真题库](https://rkgx.cc/exams/)选卷，做完再看解析。 |
-| 重做错题 | 登录后打开[错题复习](https://rkgx.cc/review/)，重新作答，检查上次卡住的知识点。 |
-| 练案例分析 | 从[历年案例](https://rkgx.cc/exams/cases/)选一题，先写出作答要点，再对照参考答案查漏。 |
-| 练论文写作 | 在[论文练习](https://rkgx.cc/exams/essays/)查题面、解析和教材页码。写完初稿后，可用 WorkBuddy 上的「高项论文专家」批改或对照改稿。 |
+| 读懂教材 | 按章读[学习笔记](https://xxxtxmgls.com/study/)。遇到抽象概念时，翻到[教材改写版](https://xxxtxmgls.com/notes/)看解释和例子。 |
+| 检验掌握程度 | 学完一章，做一组[章节练习](https://xxxtxmgls.com/learn/)。想按考期练习时，从[历年真题库](https://xxxtxmgls.com/exams/)选卷，做完再看解析。 |
+| 重做错题 | 登录后打开[错题复习](https://xxxtxmgls.com/review/)，重新作答，检查上次卡住的知识点。 |
+| 练案例分析 | 从[历年案例](https://xxxtxmgls.com/exams/cases/)选一题，先写出作答要点，再对照参考答案查漏。 |
+| 练论文写作 | 在[论文练习](https://xxxtxmgls.com/exams/essays/)查题面、解析和教材页码。写完初稿后，可用 WorkBuddy 上的「高项论文专家」批改或对照改稿。 |
+
+## 学伴小镇与 Labs
+
+未登录时，小镇位于首页学习入口下方。登录后，小镇位于顶部导航下方。用地图右上角切换六处户外场景与两间学习室，点小人查看学习动态。每个小人对应一位过去 24 小时内活跃的学伴，每个场景每批最多 40 人。最近 5 分钟有学习记录的学伴在室内，小镇每 5 分钟更新一次名单。 [首页小镇](https://xxxtxmgls.com/#town)
+
+登录后可以看昵称，点「找自己」定位，关注开放学号搜索的学伴，或向符合条件的学伴申请做搭子。首次关注同一位学伴需 5 学分，详细资料由本人选择是否公开。 [关注与学习搭子](https://xxxtxmgls.com/me/partners/)
+
+Labs 也可以逛小镇，并提供关键路径、挣值与完工预测、案例变更控制等学习实验。 [Labs 实验室](https://xxxtxmgls.com/labs/)
 
 ## 在手机上学
 
-部分内容可先试读、试做。用微信扫描[官网首页](https://rkgx.cc/)的小程序码，登录同一账号，即可在网页和手机之间同步学习进度与错题。
+部分内容可先试读、试做。用微信扫描官网首页的小程序码，登录同一账号，即可在网页和手机之间同步学习进度与错题。登录后，先点「微信小程序与公众号」展开二维码。 [官网首页](https://xxxtxmgls.com/)
 
 ## 我的理念
 
@@ -32,8 +40,8 @@
 | --- | --- |
 | 页面与交互 | Astro 5 在服务端渲染页面，Preact 驱动答题、搜索等交互组件，使用 TypeScript 开发。 |
 | 接口 | 网页与正式版微信小程序共用部署在网站上的 Hono HTTPS API。Zod 校验请求参数。 |
-| 数据 | Cloudflare D1 分库存放学习内容、用户记录和论文专家版本。Drizzle 描述表结构，SQL 迁移维护数据库，FTS5 提供全文检索。 |
-| 运行与发布 | Cloudflare Workers 运行应用，Workers Static Assets 分发构建文件，Wrangler 管理发布。配置中另有 R2 媒体桶绑定。 |
+| 数据 | 学习内容、用户记录和论文专家版本分库存放。现网使用兼容 D1 的 SQLite 绑定，仓库也支持 Cloudflare D1。Drizzle 描述表结构，SQL 迁移维护数据库，FTS5 提供全文检索。 |
+| 运行与发布 | 官网运行在腾讯云，由 Nginx 转发至 Workers 兼容运行环境。下方提供在本地运行和部署到自己 Cloudflare 账号的方法。 |
 
 ## 部署方法
 

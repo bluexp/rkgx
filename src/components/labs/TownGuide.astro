@@ -1,0 +1,98 @@
+---
+import LucideIcon from "@/components/LucideIcon.astro";
+import { getCachedSiteMeta } from "@/lib/cache";
+import { townScenes } from "./town-scenes";
+
+const meta = await getCachedSiteMeta(Astro.locals.runtime.env.DB_CONTENT);
+const totalQuestions = Number(meta.general_count || 0) + Number(meta.original_count || 0) + Number(meta.textbook_ex_count || 0);
+const links = [
+  { href: "/study/", icon: "book-open", title: "学习笔记", description: "一节一篇重点提纲，标清教材页码", count: `${meta.study_count || 120} 篇` },
+  { href: "/notes/", icon: "edit", title: "教材改写版", description: "白话拆解晦涩概念，配真实项目例", count: `${meta.notes_count || 402} 篇` },
+  { href: "/exams/", icon: "clipboard-check", title: "历年真题与练习", description: "近 11 批真题 + 24 章原创逐题解析", count: `${totalQuestions || 1103}+ 道` },
+  { href: "/exams/cases/", icon: "history", title: "下午案例大题", description: "在线拟写要点，展开对照参考答案", count: `${meta.case_count || 33} 道` },
+] as const;
+---
+
+<section class="town-guide" data-town-guide aria-label="小镇导览厅">
+  <div class="town-guide-content">
+    <slot />
+    <nav class="town-guide-links" aria-label="核心学习模块">
+      {links.map(({ href, icon, title, description, count }) => (
+        <a {href}>
+          <LucideIcon name={icon} size={19} />
+          <span><strong>{title}</strong><span class="town-guide-description">{description}</span></span>
+          <span class="town-guide-count tabular">{count}</span>
+          <LucideIcon name="chevron-right" size={15} />
+        </a>
+      ))}
+    </nav>
+  </div>
+  <p id="town-guide-scenes-label" class="town-guide-scenes-label">点击可查看</p>
+  <div class="town-guide-scenes" role="group" aria-labelledby="town-guide-scenes-label">
+    {townScenes.map(({ name, image }, index) => (
+      <button type="button" data-town-guide-scene={index} aria-label={`切换到${name}`}>
+        <img src={`/media/labs/thumbs/${image}`} alt="" width="192" height="108" decoding="async" loading="lazy" />
+        <span>{name}</span>
+      </button>
+    ))}
+  </div>
+</section>
+
+<style>
+  .town-guide {
+    position: relative;
+    z-index: 3;
+    min-inline-size: 0;
+    padding: clamp(12px, 2cqw, 28px);
+    color: #38291d;
+  }
+
+  .town-guide-content { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: clamp(16px, 3cqw, 40px); align-items: start; }
+
+  .town-guide-links a {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: clamp(5px, .8cqw, 12px);
+    min-block-size: 44px;
+    padding: 4px 2px;
+    border-block-start: 1px solid #a47d514d;
+    color: inherit;
+    line-height: 1.3;
+    text-decoration: none;
+  }
+  .town-guide-links a:last-child { border-block-end: 1px solid #a47d514d; }
+  .town-guide-links a:hover strong { color: #185a3c; text-decoration: underline; text-underline-offset: .18em; }
+  .town-guide-links a > :global(.ui-ic) { color: #185a3c; }
+  .town-guide-links strong { font-size: clamp(.875rem, 1.4cqw, 1.0625rem); }
+  .town-guide-description, .town-guide-count { display: block; color: #5b4632; font-size: .8125rem; }
+  .town-guide-count { white-space: nowrap; }
+
+  .town-guide-scenes-label { margin: clamp(12px, 1.7cqw, 22px) 0 5px; color: #5b4632; font-size: .75rem; }
+  .town-guide-scenes { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: clamp(5px, 1cqw, 12px); }
+  .town-guide-scenes button {
+    display: grid;
+    align-content: start;
+    gap: 4px;
+    min-block-size: 44px;
+    padding: 0 0 4px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: clamp(.6875rem, 1.15cqw, .875rem);
+    font-weight: 650;
+    line-height: 1.25;
+    text-align: center;
+    cursor: pointer;
+  }
+  .town-guide-scenes img { width: 100%; height: auto; border-radius: 4px; background: #dfc398; }
+  .town-guide-scenes button:hover { border-color: #997849; background: #f5e0b8; }
+  .town-guide :is(a, button):focus-visible { outline: 2px solid #185a3c; outline-offset: 2px; }
+
+  @container (max-width: 690px) {
+    .town-guide-content { grid-template-columns: 1fr; gap: 12px; }
+    .town-guide-scenes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
+</style>

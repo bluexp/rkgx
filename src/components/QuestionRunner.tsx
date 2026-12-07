@@ -217,7 +217,7 @@ export default function QuestionRunner({
           {question.parts.map((part, pIdx) => (
             <div key={pIdx}>
               {part.label && (
-                <div style="font-size:13.5px;font-weight:700;color:var(--ink-secondary);margin-bottom:8px;">
+                <div style="font-size:0.84375rem;font-weight:700;color:var(--ink-secondary);margin-bottom:8px;">
                   {part.label}
                 </div>
               )}
@@ -279,7 +279,7 @@ export default function QuestionRunner({
             直接看解析
           </button>
           {hasChoices && question.parts.length === 1 && (
-            <span style="font-size:12px;color:var(--ink-muted);margin-left:auto;">
+            <span style="font-size:0.75rem;color:var(--ink-muted);margin-left:auto;">
               快捷键：A–D 选择 · Enter 提交
             </span>
           )}
@@ -295,7 +295,7 @@ export default function QuestionRunner({
           id="answer-result"
         >
           <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;">
-            <strong style="font-size:16px;">
+            <strong style="font-size:1rem;">
               {viewedFirst
                 ? `参考答案：${result.correctAnswer || question.answer || "见解析"}`
                 : !question.isScorable
@@ -323,7 +323,7 @@ export default function QuestionRunner({
                 ✦ +{result.pointsAwarded} 学分
               </span>
               {typeof result.pointsBalance === "number" && (
-                <a href="/rewards/" style="font-size:12.5px;color:var(--brand);font-weight:600;text-decoration:underline;">
+                <a href="/rewards/" style="font-size:0.78125rem;color:var(--brand);font-weight:600;text-decoration:underline;">
                   当前 {result.pointsBalance} 分 →
                 </a>
               )}
@@ -331,10 +331,10 @@ export default function QuestionRunner({
           ) : null}
 
           {result.learningExplanationHtml ? (
-            <div data-learning-content style="font-size:14.5px;line-height:1.8;color:var(--ink-primary);white-space:pre-line;"
+            <div data-learning-content style="font-size:0.90625rem;line-height:1.8;color:var(--ink-primary);white-space:pre-line;"
               dangerouslySetInnerHTML={{ __html: result.learningExplanationHtml }} />
           ) : (
-            <div style="font-size:14.5px;line-height:1.8;color:var(--ink-primary);white-space:pre-line;">
+            <div style="font-size:0.90625rem;line-height:1.8;color:var(--ink-primary);white-space:pre-line;">
               {result.explanation || question.explanation || "暂无额外文字解析。"}
             </div>
           )}
@@ -355,7 +355,7 @@ export default function QuestionRunner({
           )}
 
           {question.sources && question.sources.length > 0 && (
-            <div style="margin-top:12px;font-size:13px;color:var(--ink-secondary);">
+            <div style="margin-top:12px;font-size:0.8125rem;color:var(--ink-secondary);">
               官方出处：
               {question.sources.map((s, i) => (
                 <a
@@ -372,7 +372,7 @@ export default function QuestionRunner({
             </div>
           )}
 
-          <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border-hairline);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;font-size:13px;">
+          <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border-hairline);display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;font-size:0.8125rem;">
             <span style="color:var(--ink-muted);">
               {result.persisted
                 ? result.nextReviewDue

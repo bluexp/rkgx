@@ -58,10 +58,10 @@ export default function CompleteArticleButton({ articleId, articleTitle, isLogge
       style="margin-top:24px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;background:var(--bg-subtle);"
     >
       <div>
-        <div style="font-weight:700;font-size:15px;">
+        <div style="font-weight:700;font-size:0.9375rem;">
           {done ? "✓ 已读完本篇" : "读完了？记录一下进度"}
         </div>
-        <div style="font-size:13px;color:var(--ink-secondary);margin-top:2px;">
+        <div style="font-size:0.8125rem;color:var(--ink-secondary);margin-top:2px;">
           {feedback ||
             (isLoggedIn
               ? "标记读完可获 +10 学分（每日上限 100 分）。"

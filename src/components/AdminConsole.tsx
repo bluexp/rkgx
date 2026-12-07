@@ -288,7 +288,7 @@ function PaginationBar({
   }
 
   return (
-    <nav aria-label="列表分页" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding-top:12px;border-top:1px solid var(--border-hairline);font-size:12.5px;color:var(--ink-muted);">
+    <nav aria-label="列表分页" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding-top:12px;border-top:1px solid var(--border-hairline);font-size:0.78125rem;color:var(--ink-muted);">
       <div style="display:flex;align-items:center;gap:10px;">
         <span class="tabular">
           共 <strong style="color:var(--ink-primary);">{total}</strong> 条 · 第 {safePage} / {totalPages} 页
@@ -298,7 +298,7 @@ function PaginationBar({
           disabled={disabled}
           value={pageSize}
           onChange={(e) => onPageSizeChange(Number((e.target as HTMLSelectElement).value))}
-          style="height:30px;padding:0 8px;border-radius:6px;border:1px solid var(--border-strong);background:var(--bg-canvas);font-size:12px;color:var(--ink-secondary);"
+          style="height:30px;padding:0 8px;border-radius:6px;border:1px solid var(--border-strong);background:var(--bg-canvas);font-size:0.75rem;color:var(--ink-secondary);"
         >
           <option value={15}>15 条/页</option>
           <option value={30}>30 条/页</option>
@@ -608,6 +608,7 @@ export default function AdminConsole() {
         bizDate?: string;
         winnersCount?: number;
         newlyAwardedCount?: number;
+        totalCoinsAwarded?: number;
         error?: string;
       };
       if (!res.ok || !data.ok) {
@@ -615,7 +616,7 @@ export default function AdminConsole() {
         return;
       }
       showToast(
-        `${data.bizDate} 结算完成：上榜 ${data.winnersCount ?? 0} 人，本次新发 ${data.newlyAwardedCount ?? 0} 枚 GX 币`
+        `${data.bizDate} 结算完成：上榜 ${data.winnersCount ?? 0} 人，本次发放 ${data.totalCoinsAwarded ?? 0} GX 币，共 ${data.newlyAwardedCount ?? 0} 人`
       );
       loadOverview("gx", true);
     } finally {
@@ -1001,7 +1002,7 @@ export default function AdminConsole() {
 
   function panelNotice(panel: DataPanel, retry: () => void) {
     return (
-      <div role="status" style="padding:12px 0;color:var(--ink-muted);font-size:13px;">
+      <div role="status" style="padding:12px 0;color:var(--ink-muted);font-size:0.8125rem;">
         {panelStatus[panel] === "error" ? (
           <>加载失败。 <button type="button" class="btn btn-secondary btn-sm" onClick={retry}>重试</button></>
         ) : "正在加载…"}
@@ -1067,7 +1068,7 @@ export default function AdminConsole() {
     <div style="display:grid;gap:20px;">
       {toast && (
         <div
-          style="position:fixed;top:76px;right:24px;z-index:70;padding:12px 18px;border-radius:12px;background:var(--brand-solid);color:#fff;font-size:13.5px;font-weight:600;box-shadow:var(--shadow-md);"
+          style="position:fixed;top:76px;right:24px;z-index:70;padding:12px 18px;border-radius:12px;background:var(--brand-solid);color:#fff;font-size:0.84375rem;font-weight:600;box-shadow:var(--shadow-md);"
         >
           {toast}
         </div>
@@ -1076,32 +1077,32 @@ export default function AdminConsole() {
       {/* KPI Strip — Focused on Registered Learners & On-Site Activity */}
       <div class="grid-4" aria-busy={!statsReady && panelStatus.users !== "error" && panelStatus.stats !== "error"}>
         <div class="card">
-          <div style="font-size:12.5px;color:var(--ink-muted);">已登录学伴数</div>
-          <div class="tabular" style="font-size:28px;font-weight:700;margin-top:4px;">
+          <div style="font-size:0.78125rem;color:var(--ink-muted);">已登录学伴数</div>
+          <div class="tabular" style="font-size:1.75rem;font-weight:700;margin-top:4px;">
             {statsReady ? stats.learner_count : "—"}
           </div>
-          <div style="font-size:12px;color:var(--ink-muted);margin-top:4px;">
+          <div style="font-size:0.75rem;color:var(--ink-muted);margin-top:4px;">
             24h 新增 <strong style="color:var(--brand);">{statsReady ? `+${stats.today_new_users}` : "—"}</strong> · 近7日 {statsReady ? `+${stats.week_new_users}` : "—"}
           </div>
         </div>
         <div class="card">
-          <div style="font-size:12.5px;color:var(--ink-muted);">24h / 近7日站内活跃人数</div>
-          <div class="tabular" style="font-size:28px;font-weight:700;margin-top:4px;color:var(--brand);">
-            {statsReady ? stats.active_today : "—"} <span style="font-size:16px;color:var(--ink-muted);font-weight:500;">/ {statsReady ? stats.active_7d : "—"}</span>
+          <div style="font-size:0.78125rem;color:var(--ink-muted);">24h / 近7日站内活跃人数</div>
+          <div class="tabular" style="font-size:1.75rem;font-weight:700;margin-top:4px;color:var(--brand);">
+            {statsReady ? stats.active_today : "—"} <span style="font-size:1rem;color:var(--ink-muted);font-weight:500;">/ {statsReady ? stats.active_7d : "—"}</span>
           </div>
         </div>
         <div class="card">
-          <div style="font-size:12.5px;color:var(--ink-muted);">全站阅读 / 作答</div>
-          <div class="tabular" style="font-size:28px;font-weight:700;margin-top:4px;color:var(--accent-amber);">
-            {statsReady ? stats.total_article_views : "—"} <span style="font-size:16px;color:var(--ink-muted);font-weight:500;">/ {statsReady ? stats.total_attempts : "—"}</span>
+          <div style="font-size:0.78125rem;color:var(--ink-muted);">全站阅读 / 作答</div>
+          <div class="tabular" style="font-size:1.75rem;font-weight:700;margin-top:4px;color:var(--accent-amber);">
+            {statsReady ? stats.total_article_views : "—"} <span style="font-size:1rem;color:var(--ink-muted);font-weight:500;">/ {statsReady ? stats.total_attempts : "—"}</span>
           </div>
-          <div style="font-size:12px;color:var(--ink-muted);margin-top:4px;">
+          <div style="font-size:0.75rem;color:var(--ink-muted);margin-top:4px;">
             24h 阅读 {statsReady ? stats.today_article_views : "—"} · 作答 {statsReady ? stats.today_attempts : "—"} · 完读 {statsReady ? stats.total_reads : "—"}
           </div>
         </div>
         <div class="card">
-          <div style="font-size:12.5px;color:var(--ink-muted);">待处理工单 / 待核销 / 勘误</div>
-          <div class="tabular" style="font-size:28px;font-weight:700;margin-top:4px;color:var(--err);">
+          <div style="font-size:0.78125rem;color:var(--ink-muted);">待处理工单 / 待核销 / 勘误</div>
+          <div class="tabular" style="font-size:1.75rem;font-weight:700;margin-top:4px;color:var(--err);">
             {statsReady ? `${stats.open_tickets} / ${stats.pending_redemptions} / ${stats.open_errata}` : "— / — / —"}
           </div>
         </div>
@@ -1135,7 +1136,7 @@ export default function AdminConsole() {
               aria-controls={item.key === "analytics" && active ? "admin-analytics-panel" : undefined}
               aria-selected={active}
               onClick={() => setTab(item.key)}
-              style={`position:relative;border:0;background:transparent;padding:10px 14px 11px;font-size:14px;font-weight:${
+              style={`position:relative;border:0;background:transparent;padding:10px 14px 11px;font-size:0.875rem;font-weight:${
                 active ? "700" : "500"
               };color:${
                 active ? "var(--brand)" : "var(--ink-secondary)"
@@ -1147,7 +1148,7 @@ export default function AdminConsole() {
               {item.count !== null && (
                 <span
                   class="tabular"
-                  style={`font-size:11.5px;padding:1px 7px;border-radius:999px;font-weight:600;background:${
+                  style={`font-size:0.71875rem;padding:1px 7px;border-radius:999px;font-weight:600;background:${
                     active ? "var(--brand-soft)" : "var(--bg-subtle)"
                   };color:${active ? "var(--brand)" : "var(--ink-muted)"};`}
                 >
@@ -1162,15 +1163,15 @@ export default function AdminConsole() {
       {tab === "analytics" && <AdminMemberActivity />}
       {panel && panelStatus[panel] !== "ready" && panelNotice(panel, () => loadOverview(panel))}
 
-      {/* TAB: GX Coin Governance & Daily 01:00 Top-5 Settlement */}
+      {/* GX Coin Settlement */}
       {tab === "gx" && panelStatus.gx === "ready" && (
         <div style="display:grid;gap:20px;">
           <div class="card" style="display:grid;gap:14px;">
             <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;">
               <div>
-                <h2 style="margin:0;font-size:17px;">GX 币自动发放（次日 01:00 前 5 名 +1 GX 币，当日学分需超 500）</h2>
-                <div style="font-size:12.5px;color:var(--ink-muted);margin-top:3px;">
-                  次日凌晨 01:00（北京时间）自动结算前一日学分前 5 名（且当日学分 &gt; 500），幂等防重发并发送站内信通知；当前全站流通{" "}
+                <h2 style="margin:0;font-size:1.0625rem;">GX 币日榜奖励</h2>
+                <div style="font-size:0.78125rem;color:var(--ink-muted);margin-top:3px;">
+                  每天 01:00（北京时间）向前一日学分榜前 20 名发放奖励，500 学分折合 1 GX 币，四舍五入到 0.1 GX 币。当前全站流通{" "}
                   <strong>{stats.total_gx_coins_balance ?? 0}</strong> 枚 / 累计发放{" "}
                   <strong>{stats.total_gx_coins_issued ?? 0}</strong> 枚。
                 </div>
@@ -1180,7 +1181,7 @@ export default function AdminConsole() {
                   type="date"
                   value={settleDate}
                   onInput={(e) => setSettleDate((e.target as HTMLInputElement).value)}
-                  style="height:34px;padding:0 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg-canvas);font-size:12.5px;"
+                  style="height:34px;padding:0 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg-canvas);font-size:0.78125rem;"
                 />
                 <button
                   type="button"
@@ -1188,13 +1189,13 @@ export default function AdminConsole() {
                   disabled={settleBusy}
                   onClick={() => triggerGxSettlement(settleDate || undefined)}
                 >
-                  {settleBusy ? "结算中…" : settleDate ? `结算 ${settleDate}` : "立即结算昨日 Top 5"}
+                  {settleBusy ? "结算中…" : settleDate ? `结算 ${settleDate}` : "结算昨日学分榜"}
                 </button>
               </div>
             </div>
 
             {gxSettlements.length === 0 ? (
-              <div style="font-size:13px;color:var(--ink-muted);">暂无历史结算记录（等待每日凌晨 01:00 自动执行或点击右侧手动结算）。</div>
+              <div style="font-size:0.8125rem;color:var(--ink-muted);">暂无历史结算记录（等待每日凌晨 01:00 自动执行或点击右侧手动结算）。</div>
             ) : (
               <div class="table-scroll">
                 <table class="data-table">
@@ -1215,10 +1216,10 @@ export default function AdminConsole() {
                         <td class="tabular" style="font-weight:700;color:var(--accent-amber);">+{s.total_coins} GX</td>
                         <td>
                           <span class={`badge ${s.trigger_source === "cron" ? "badge-ok" : "badge-brand"}`}>
-                            {s.trigger_source === "cron" ? "定时 01:00" : "管理员触发"}
+                            {s.trigger_source === "cron" ? "自动结算" : "管理员触发"}
                           </span>
                         </td>
-                        <td class="mono" style="font-size:12px;color:var(--ink-muted);">{fmtTime(s.settled_at)}</td>
+                        <td class="mono" style="font-size:0.75rem;color:var(--ink-muted);">{fmtTime(s.settled_at)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1228,9 +1229,9 @@ export default function AdminConsole() {
           </div>
 
           <div class="card" style="display:grid;gap:12px;">
-            <h2 style="margin:0;font-size:16.5px;">GX 币全站收支账本（最新 100 条）</h2>
+            <h2 style="margin:0;font-size:1.03125rem;">GX 币全站收支账本（最新 100 条）</h2>
             {gxLedger.length === 0 ? (
-              <div style="font-size:13px;color:var(--ink-muted);">暂无 GX 币流水记录。</div>
+              <div style="font-size:0.8125rem;color:var(--ink-muted);">暂无 GX 币流水记录。</div>
             ) : (
               <div class="table-scroll">
                 <table class="data-table">
@@ -1246,7 +1247,7 @@ export default function AdminConsole() {
                   <tbody>
                     {gxLedger.map((g) => (
                       <tr key={g.id}>
-                        <td class="mono" style="font-size:12px;color:var(--ink-muted);white-space:nowrap;">{fmtTime(g.created_at)}</td>
+                        <td class="mono" style="font-size:0.75rem;color:var(--ink-muted);white-space:nowrap;">{fmtTime(g.created_at)}</td>
                         <td>
                           <button
                             type="button"
@@ -1256,7 +1257,7 @@ export default function AdminConsole() {
                             {g.user_nickname || g.user_id}
                           </button>
                         </td>
-                        <td style="font-size:13px;">{g.title}</td>
+                        <td style="font-size:0.8125rem;">{g.title}</td>
                         <td class="tabular" style={`font-weight:700;color:${g.delta >= 0 ? "var(--ok)" : "var(--err)"};`}>
                           {g.delta >= 0 ? `+${g.delta}` : g.delta} GX
                         </td>
@@ -1278,8 +1279,8 @@ export default function AdminConsole() {
           <div class="card" style="display:grid;gap:14px;">
             <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;">
               <div>
-                <h2 style="margin:0;font-size:17px;">超管统一站内信（全站群发 / 定向通知）</h2>
-                <div style="font-size:12.5px;color:var(--ink-muted);margin-top:2px;">
+                <h2 style="margin:0;font-size:1.0625rem;">超管统一站内信（全站群发 / 定向通知）</h2>
+                <div style="font-size:0.78125rem;color:var(--ink-muted);margin-top:2px;">
                   发出后学伴右上角信封图标会亮起未读角标，可置顶重要版本更新或备考通知
                 </div>
               </div>
@@ -1305,12 +1306,12 @@ export default function AdminConsole() {
 
             <section aria-labelledby="message-read-stats" style="padding-block:12px;border-block:1px solid var(--border-hairline);">
               <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;">
-                <h3 id="message-read-stats" style="font-size:15px;margin:0;">站内信阅读统计</h3>
+                <h3 id="message-read-stats" style="font-size:0.9375rem;margin:0;">站内信阅读统计</h3>
                 <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
                   <select
                     aria-label="筛选站内信接收范围"
                     value={messageQuery.scope}
-                    style="min-height:34px;padding-inline:8px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--bg-canvas);color:var(--ink-primary);font:inherit;font-size:13px;"
+                    style="min-height:34px;padding-inline:8px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--bg-canvas);color:var(--ink-primary);font:inherit;font-size:0.8125rem;"
                     onChange={(event) => {
                       const scope = event.currentTarget.value as MessageScope;
                       setMessageQuery((query) => ({ ...query, scope, page: 1 }));
@@ -1327,18 +1328,18 @@ export default function AdminConsole() {
               </div>
               <div aria-live="polite" style="display:grid;gap:6px;margin-top:8px;">
                 {messageTotals && (
-                  <div class="tabular" style="display:flex;flex-wrap:wrap;gap:6px 24px;font-size:13px;color:var(--ink-secondary);">
+                  <div class="tabular" style="display:flex;flex-wrap:wrap;gap:6px 24px;font-size:0.8125rem;color:var(--ink-secondary);">
                     <span>本页累计已读 <strong>{messageTotals.read}</strong> 人次</span>
                     <span>本页近 24 小时新增 <strong>{messageTotals.recent}</strong> 人次</span>
                   </div>
                 )}
-                {messagesError && <p style="margin:0;color:var(--err);font-size:13px;">站内信加载失败，请点击刷新统计重试。</p>}
+                {messagesError && <p style="margin:0;color:var(--err);font-size:0.8125rem;">站内信加载失败，请点击刷新统计重试。</p>}
               </div>
-              <p style="margin:6px 0 0;color:var(--ink-muted);font-size:12px;">每条消息按已读账号去重，包含手动标为已读。</p>
+              <p style="margin:6px 0 0;color:var(--ink-muted);font-size:0.75rem;">每条消息按已读账号去重，包含手动标为已读。</p>
             </section>
 
             {siteMessages?.length === 0 && (
-              <p style="margin:0;color:var(--ink-muted);font-size:13px;">当前筛选下暂无站内信。</p>
+              <p style="margin:0;color:var(--ink-muted);font-size:0.8125rem;">当前筛选下暂无站内信。</p>
             )}
             {siteMessages && siteMessages.length > 0 && (
               <div class="table-scroll" aria-busy={messagesLoading}>
@@ -1373,16 +1374,16 @@ export default function AdminConsole() {
                         </td>
                         <td>
                           <strong>{m.title}</strong>
-                          <div style="font-size:12px;color:var(--ink-muted);max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                          <div style="font-size:0.75rem;color:var(--ink-muted);max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
                             {m.body}
                           </div>
                         </td>
                         <td class="tabular">{m.read_count} 人</td>
                         <td class="tabular">{m.read_count_24h} 人</td>
-                        <td class="mono" style="font-size:12px;color:var(--ink-muted);" title={m.last_read_at ? "北京时间" : undefined}>
+                        <td class="mono" style="font-size:0.75rem;color:var(--ink-muted);" title={m.last_read_at ? "北京时间" : undefined}>
                           {fmtTime(m.last_read_at)}
                         </td>
-                        <td class="mono" style="font-size:12px;color:var(--ink-muted);">
+                        <td class="mono" style="font-size:0.75rem;color:var(--ink-muted);">
                           {fmtTime(m.created_at)}
                         </td>
                         <td>
@@ -1439,8 +1440,8 @@ export default function AdminConsole() {
           <div class="card" style="display:grid;gap:14px;">
             <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;">
               <div>
-                <h2 style="margin:0;font-size:17px;">学伴提交工单列表</h2>
-                <div style="font-size:12.5px;color:var(--ink-muted);margin-top:2px;">
+                <h2 style="margin:0;font-size:1.0625rem;">学伴提交工单列表</h2>
+                <div style="font-size:0.78125rem;color:var(--ink-muted);margin-top:2px;">
                   点击「查看与回复」可阅读完整对话并一对一回复学伴
                 </div>
               </div>
@@ -1469,7 +1470,7 @@ export default function AdminConsole() {
             </div>
 
             {panelStatus.tickets !== "ready" ? panelNotice("tickets", () => loadTickets()) : adminTickets.length === 0 ? (
-              <div style="font-size:13.5px;color:var(--ink-muted);padding:12px 0;">
+              <div style="font-size:0.84375rem;color:var(--ink-muted);padding:12px 0;">
                 当前筛选条件下暂无学伴提交的工单。
               </div>
             ) : (
@@ -1489,7 +1490,7 @@ export default function AdminConsole() {
                     {adminTickets.map((t) => (
                       <tr key={t.id}>
                         <td>
-                          <div class="mono" style="font-size:12px;font-weight:700;">{t.ticket_no}</div>
+                          <div class="mono" style="font-size:0.75rem;font-weight:700;">{t.ticket_no}</div>
                           <div style="margin-top:3px;display:flex;gap:4px;align-items:center;">
                             {t.unread_by_admin === 1 && <span class="badge badge-err">新消息</span>}
                             <span
@@ -1514,7 +1515,7 @@ export default function AdminConsole() {
                         <td>
                           <strong>{t.subject}</strong>
                           {t.related_url && (
-                            <div style="font-size:12px;color:var(--ink-muted);">
+                            <div style="font-size:0.75rem;color:var(--ink-muted);">
                               关联：
                               <a
                                 href={t.related_url}
@@ -1527,7 +1528,7 @@ export default function AdminConsole() {
                             </div>
                           )}
                         </td>
-                        <td class="mono" style="font-size:12px;color:var(--ink-muted);">
+                        <td class="mono" style="font-size:0.75rem;color:var(--ink-muted);">
                           {fmtTime(t.updated_at)}
                         </td>
                         <td>
@@ -1641,7 +1642,7 @@ export default function AdminConsole() {
                         {a.series === "study" ? "笔记" : a.series === "notes" ? "改写" : "博客"}
                       </span>
                     </td>
-                    <td class="mono" style="font-size:12px;">
+                    <td class="mono" style="font-size:0.75rem;">
                       {a.id}
                     </td>
                     <td>
@@ -1649,11 +1650,11 @@ export default function AdminConsole() {
                         {a.subject || a.title} ↗
                       </a>
                     </td>
-                    <td class="tabular" style="font-size:12.5px;white-space:nowrap;">
+                    <td class="tabular" style="font-size:0.78125rem;white-space:nowrap;">
                       <strong>{a.view_count ?? 0}</strong> 次
                       <span style="color:var(--ink-muted);"> ({a.unique_readers ?? 0} 人)</span>
                     </td>
-                    <td style="font-size:12.5px;color:var(--ink-muted);">{a.chapter_path}</td>
+                    <td style="font-size:0.78125rem;color:var(--ink-muted);">{a.chapter_path}</td>
                     <td style="white-space:nowrap;">
                       <button type="button" class="btn btn-secondary btn-sm" onClick={() => openEditDoc(a.id)}>
                         编辑
@@ -1740,7 +1741,7 @@ export default function AdminConsole() {
           </details>
 
           {filteredActivities.length === 0 ? (
-            <div style="font-size:13.5px;color:var(--ink-muted);padding:16px 0;text-align:center;">
+            <div style="font-size:0.84375rem;color:var(--ink-muted);padding:16px 0;text-align:center;">
               当前筛选条件下暂无站内活动记录。
             </div>
           ) : (
@@ -1761,7 +1762,7 @@ export default function AdminConsole() {
                       const meta = ACTIVITY_META[act.kind] || { label: act.kind, cls: "badge-muted" };
                       return (
                         <tr key={act.event_id}>
-                          <td class="mono" style="font-size:12px;color:var(--ink-muted);white-space:nowrap;">
+                          <td class="mono" style="font-size:0.75rem;color:var(--ink-muted);white-space:nowrap;">
                             {fmtTime(act.created_at)}
                           </td>
                           <td style="white-space:nowrap;">
@@ -1776,7 +1777,7 @@ export default function AdminConsole() {
                           <td>
                             <span class={`badge ${meta.cls}`}>{meta.label}</span>
                           </td>
-                          <td style="font-size:13px;">{act.detail}</td>
+                          <td style="font-size:0.8125rem;">{act.detail}</td>
                           <td class="tabular" style="white-space:nowrap;font-weight:600;">
                             {act.points_delta > 0 ? (
                               <span style="color:var(--ok);">+{act.points_delta}</span>
@@ -1854,7 +1855,7 @@ export default function AdminConsole() {
                   setUserSourceFilter(e.currentTarget.value as typeof userSourceFilter);
                   setUserPage(1);
                 }}
-                style="height:34px;padding:0 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg-canvas);font-size:12.5px;"
+                style="height:34px;padding:0 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg-canvas);font-size:0.78125rem;"
               >
                 <option value="all">全部注册来源</option>
                 {Object.entries(registrationSourceLabels).map(([source, label]) => (
@@ -1867,7 +1868,7 @@ export default function AdminConsole() {
                   setUserSort((e.target as HTMLSelectElement).value as typeof userSort);
                   setUserPage(1);
                 }}
-                style="height:34px;padding:0 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg-canvas);font-size:12.5px;"
+                style="height:34px;padding:0 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg-canvas);font-size:0.78125rem;"
               >
                 <option value="active">按最近活跃排序</option>
                 <option value="newest">按最新注册排序</option>
@@ -1881,7 +1882,7 @@ export default function AdminConsole() {
           </div>
 
           {matchingLookup?.failed && (
-            <p role="status" style="margin:0;color:var(--err);font-size:13px;">学号查询失败，请点击刷新重试。</p>
+            <p role="status" style="margin:0;color:var(--err);font-size:0.8125rem;">学号查询失败，请点击刷新重试。</p>
           )}
           <div class="table-scroll">
             <table class="data-table">
@@ -1918,24 +1919,24 @@ export default function AdminConsole() {
                           <span
                             class={`badge ${registrationSource === "unknown" ? "badge-muted" : "badge-ok"}`}
                             title="首次注册来源"
-                            style="font-size:11px;"
+                            style="font-size:0.6875rem;"
                           >
                             {registrationSourceLabels[registrationSource]}
                           </span>
                           {u.login_id && (
-                            <span class="badge badge-muted" style="font-size:11px;">{u.login_id}</span>
+                            <span class="badge badge-muted" style="font-size:0.6875rem;">{u.login_id}</span>
                           )}
                         </div>
                         {u.student_number != null && (
-                          <div class="tabular" style="font-size:12px;color:var(--ink-secondary);margin-top:2px;">
+                          <div class="tabular" style="font-size:0.75rem;color:var(--ink-secondary);margin-top:2px;">
                             学号 {formatStudentNumber(u.student_number)}
                           </div>
                         )}
-                        <div class="mono" style="font-size:11.5px;color:var(--ink-muted);margin-top:2px;">
+                        <div class="mono" style="font-size:0.71875rem;color:var(--ink-muted);margin-top:2px;">
                           {u.target_exam || "未设考期"}
                         </div>
                         {suspensionUntil && (
-                          <div style="font-size:12px;color:var(--ink-secondary);margin-top:6px;">
+                          <div style="font-size:0.75rem;color:var(--ink-secondary);margin-top:6px;">
                             <div><strong style="color:var(--err);">已停用</strong> · {u.suspension_reason || "未记录原因"}</div>
                             <div>北京时间 <time class="mono" dateTime={suspensionUntil}>{fmtTime(suspensionUntil)}:{suspensionUntil.slice(17, 19)}</time> 到期</div>
                             <button
@@ -1950,7 +1951,7 @@ export default function AdminConsole() {
                           </div>
                         )}
                       </td>
-                      <td class="mono" style="font-size:12px;white-space:nowrap;">
+                      <td class="mono" style="font-size:0.75rem;white-space:nowrap;">
                         <div style="display:flex;align-items:center;gap:5px;">
                           {activeNow && (
                             <span
@@ -1962,11 +1963,11 @@ export default function AdminConsole() {
                             活跃 {fmtTime(u.last_active_at || u.created_at)}
                           </span>
                         </div>
-                        <div style="font-size:11px;color:var(--ink-muted);margin-top:2px;">
+                        <div style="font-size:0.6875rem;color:var(--ink-muted);margin-top:2px;">
                           注册 {fmtTime(u.created_at)}
                         </div>
                       </td>
-                      <td style="font-size:12.5px;">
+                      <td style="font-size:0.78125rem;">
                         <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
                           <span class="tabular">浏览 <strong>{u.view_count || 0}</strong></span>
                           <span style="color:var(--border-strong);">·</span>
@@ -1985,7 +1986,7 @@ export default function AdminConsole() {
                             </>
                           )}
                         </div>
-                        <div style="font-size:11.5px;color:var(--ink-muted);margin-top:2px;">
+                        <div style="font-size:0.71875rem;color:var(--ink-muted);margin-top:2px;">
                           连签 {u.checkin_streak} 天{u.last_checkin_date ? `（最近 ${u.last_checkin_date}）` : ""}
                         </div>
                       </td>
@@ -1993,7 +1994,7 @@ export default function AdminConsole() {
                         <div>
                           <strong style="color:var(--accent-amber);">{u.gx_coins_balance ?? 0} GX</strong>
                         </div>
-                        <div style="font-size:11.5px;color:var(--ink-muted);margin-top:2px;">
+                        <div style="font-size:0.71875rem;color:var(--ink-muted);margin-top:2px;">
                           ✦ {u.points_balance} ({u.points_lifetime})
                         </div>
                       </td>
@@ -2001,7 +2002,7 @@ export default function AdminConsole() {
                         <select
                           value={u.role}
                           onChange={(e) => changeUserRole(u.id, (e.target as HTMLSelectElement).value)}
-                          style="height:30px;padding:0 8px;border-radius:6px;border:1px solid var(--border-strong);background:var(--bg-canvas);font-size:12px;"
+                          style="height:30px;padding:0 8px;border-radius:6px;border:1px solid var(--border-strong);background:var(--bg-canvas);font-size:0.75rem;"
                         >
                           <option value="learner">学伴</option>
                           <option value="editor">编辑</option>
@@ -2075,7 +2076,7 @@ export default function AdminConsole() {
       {tab === "rewards" && panelStatus.rewards === "ready" && (
         <div class="card" style="display:grid;gap:14px;">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <h2 style="margin:0;font-size:17px;">学分商城礼品目录</h2>
+            <h2 style="margin:0;font-size:1.0625rem;">学分商城礼品目录</h2>
             <button
               type="button"
               class="btn btn-primary btn-sm"
@@ -2126,7 +2127,7 @@ export default function AdminConsole() {
                     <tr key={r.id}>
                       <td>
                         <strong>{r.title}</strong>
-                        <div style="font-size:12px;color:var(--ink-muted);">{r.subtitle}</div>
+                        <div style="font-size:0.75rem;color:var(--ink-muted);">{r.subtitle}</div>
                       </td>
                       <td>{r.category}</td>
                       <td class="tabular" style="font-weight:700;color:var(--accent-amber);white-space:nowrap;">
@@ -2178,9 +2179,9 @@ export default function AdminConsole() {
       {tab === "orders" && panelStatus.orders === "ready" && (
         <div style="display:grid;gap:20px;">
           <div class="card">
-            <h2 style="margin:0 0 12px;font-size:17px;">礼品兑换核销订单</h2>
+            <h2 style="margin:0 0 12px;font-size:1.0625rem;">礼品兑换核销订单</h2>
             {redemptions.length === 0 ? (
-              <p style="margin:0;color:var(--ink-muted);font-size:14px;">暂无兑换订单。</p>
+              <p style="margin:0;color:var(--ink-muted);font-size:0.875rem;">暂无兑换订单。</p>
             ) : (
               <div class="table-scroll">
                 <table class="data-table">
@@ -2200,7 +2201,7 @@ export default function AdminConsole() {
                           <div class="mono" style="font-weight:700;color:var(--brand);">
                             {o.voucher_code}
                           </div>
-                          <div style="font-size:13px;">
+                          <div style="font-size:0.8125rem;">
                             {o.reward_title} (
                             {(o.gx_coins_spent ?? 0) > 0 ? `-${o.gx_coins_spent} GX币` : ""}
                             {(o.gx_coins_spent ?? 0) > 0 && o.points_spent > 0 ? " " : ""}
@@ -2210,11 +2211,11 @@ export default function AdminConsole() {
                         </td>
                         <td>
                           <div>{o.user_nickname || o.user_id}</div>
-                          <div class="mono" style="font-size:12px;color:var(--ink-muted);">
+                          <div class="mono" style="font-size:0.75rem;color:var(--ink-muted);">
                             微信：{o.contact_wechat}
                           </div>
                         </td>
-                        <td style="font-size:12.5px;">
+                        <td style="font-size:0.78125rem;">
                           {o.shipping_address ? `${o.recipient_name} ${o.recipient_phone} · ${o.shipping_address}` : "虚拟/服务免邮"}
                           {o.note && <div style="color:var(--ink-muted);">备注：{o.note}</div>}
                           {o.fulfillment_note && <div style="color:var(--ok);">处理：{o.fulfillment_note}</div>}
@@ -2262,9 +2263,9 @@ export default function AdminConsole() {
           </div>
 
           <div class="card">
-            <h2 style="margin:0 0 12px;font-size:17px;">读者勘误反馈</h2>
+            <h2 style="margin:0 0 12px;font-size:1.0625rem;">读者勘误反馈</h2>
             {errata.length === 0 ? (
-              <p style="margin:0;color:var(--ink-muted);font-size:14px;">暂无勘误记录。</p>
+              <p style="margin:0;color:var(--ink-muted);font-size:0.875rem;">暂无勘误记录。</p>
             ) : (
               <div class="table-scroll">
                 <table class="data-table">
@@ -2279,10 +2280,10 @@ export default function AdminConsole() {
                   <tbody>
                     {errata.map((e) => (
                       <tr key={e.id}>
-                        <td class="mono" style="font-size:12px;">
+                        <td class="mono" style="font-size:0.75rem;">
                           {e.entity_type} / {e.entity_id}
                         </td>
-                        <td style="font-size:13.5px;">{e.description}</td>
+                        <td style="font-size:0.84375rem;">{e.description}</td>
                         <td>
                           <span class="badge badge-muted">{e.status}</span>
                         </td>
@@ -2327,7 +2328,7 @@ export default function AdminConsole() {
               </div>
               <div class="grid-3">
                 <div>
-                  <label style="font-size:12px;color:var(--ink-muted);">栏目</label>
+                  <label style="font-size:0.75rem;color:var(--ink-muted);">栏目</label>
                   <select
                     value={editingDoc.series}
                     onChange={(e) => setEditingDoc({ ...editingDoc, series: (e.target as HTMLSelectElement).value as "study" | "notes" | "blog" })}
@@ -2339,7 +2340,7 @@ export default function AdminConsole() {
                   </select>
                 </div>
                 <div>
-                  <label style="font-size:12px;color:var(--ink-muted);">路由 Slug</label>
+                  <label style="font-size:0.75rem;color:var(--ink-muted);">路由 Slug</label>
                   <input
                     type="text"
                     required
@@ -2349,7 +2350,7 @@ export default function AdminConsole() {
                   />
                 </div>
                 <div>
-                  <label style="font-size:12px;color:var(--ink-muted);">章节号（如 9）</label>
+                  <label style="font-size:0.75rem;color:var(--ink-muted);">章节号（如 9）</label>
                   <input
                     type="text"
                     value={editingDoc.chapterCode}
@@ -2360,7 +2361,7 @@ export default function AdminConsole() {
               </div>
               <div class="grid-2">
                 <div>
-                  <label style="font-size:12px;color:var(--ink-muted);">完整标题</label>
+                  <label style="font-size:0.75rem;color:var(--ink-muted);">完整标题</label>
                   <input
                     type="text"
                     required
@@ -2370,7 +2371,7 @@ export default function AdminConsole() {
                   />
                 </div>
                 <div>
-                  <label style="font-size:12px;color:var(--ink-muted);">主题简称</label>
+                  <label style="font-size:0.75rem;color:var(--ink-muted);">主题简称</label>
                   <input
                     type="text"
                     value={editingDoc.subject}
@@ -2381,7 +2382,7 @@ export default function AdminConsole() {
               </div>
               <div class="grid-2">
                 <div>
-                  <label style="font-size:12px;color:var(--ink-muted);">章节路径</label>
+                  <label style="font-size:0.75rem;color:var(--ink-muted);">章节路径</label>
                   <input
                     type="text"
                     value={editingDoc.chapterPath}
@@ -2390,7 +2391,7 @@ export default function AdminConsole() {
                   />
                 </div>
                 <div>
-                  <label style="font-size:12px;color:var(--ink-muted);">公众号原文链接（选填）</label>
+                  <label style="font-size:0.75rem;color:var(--ink-muted);">公众号原文链接（选填）</label>
                   <input
                     type="url"
                     value={editingDoc.publishedUrl}
@@ -2400,7 +2401,7 @@ export default function AdminConsole() {
                 </div>
               </div>
               <div>
-                <label style="font-size:12px;color:var(--ink-muted);">摘要</label>
+                <label style="font-size:0.75rem;color:var(--ink-muted);">摘要</label>
                 <textarea
                   rows={2}
                   value={editingDoc.summary}
@@ -2409,16 +2410,16 @@ export default function AdminConsole() {
                 />
               </div>
               <div>
-                <label style="font-size:12px;color:var(--ink-muted);">正文 HTML</label>
+                <label style="font-size:0.75rem;color:var(--ink-muted);">正文 HTML</label>
                 <textarea
                   rows={8}
                   value={editingDoc.bodyHtml}
                   onInput={(e) => setEditingDoc({ ...editingDoc, bodyHtml: (e.target as HTMLTextAreaElement).value })}
-                  style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg-canvas);font-family:var(--font-mono);font-size:12.5px;"
+                  style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg-canvas);font-family:var(--font-mono);font-size:0.78125rem;"
                 />
               </div>
               <div>
-                <label style="font-size:12px;color:var(--ink-muted);">第四版教材定位说明</label>
+                <label style="font-size:0.75rem;color:var(--ink-muted);">第四版教材定位说明</label>
                 <input
                   type="text"
                   value={editingDoc.textbookRef}
@@ -2465,7 +2466,7 @@ export default function AdminConsole() {
               />
               <div class="grid-2">
                 <div>
-                  <label style="font-size:12px;color:var(--ink-muted);">分类</label>
+                  <label style="font-size:0.75rem;color:var(--ink-muted);">分类</label>
                   <select
                     value={editingReward.category}
                     onChange={(e) => setEditingReward({ ...editingReward, category: (e.target as HTMLSelectElement).value as "digital" | "service" | "physical" })}
@@ -2477,7 +2478,7 @@ export default function AdminConsole() {
                   </select>
                 </div>
                 <div>
-                  <label style="font-size:12px;color:var(--ink-muted);">支付货币</label>
+                  <label style="font-size:0.75rem;color:var(--ink-muted);">支付货币</label>
                   <select
                     value={editingReward.payMode}
                     onChange={(e) => setEditingReward({ ...editingReward, payMode: (e.target as HTMLSelectElement).value as "gx" | "points" | "both" })}
@@ -2491,7 +2492,7 @@ export default function AdminConsole() {
               </div>
               <div class="grid-3">
                 <div>
-                  <label style="font-size:12px;color:var(--ink-muted);">所需 GX 币</label>
+                  <label style="font-size:0.75rem;color:var(--ink-muted);">所需 GX 币</label>
                   <input
                     type="number"
                     min={0}
@@ -2502,7 +2503,7 @@ export default function AdminConsole() {
                   />
                 </div>
                 <div>
-                  <label style="font-size:12px;color:var(--ink-muted);">所需学分（纯学分/双币时生效）</label>
+                  <label style="font-size:0.75rem;color:var(--ink-muted);">所需学分（纯学分/双币时生效）</label>
                   <input
                     type="number"
                     min={1}
@@ -2513,7 +2514,7 @@ export default function AdminConsole() {
                   />
                 </div>
                 <div>
-                  <label style="font-size:12px;color:var(--ink-muted);">库存 (-1 无限)</label>
+                  <label style="font-size:0.75rem;color:var(--ink-muted);">库存 (-1 无限)</label>
                   <input
                     type="number"
                     min={-1}
@@ -2531,7 +2532,7 @@ export default function AdminConsole() {
                 onInput={(e) => setEditingReward({ ...editingReward, deliveryHint: (e.target as HTMLInputElement).value })}
                 style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg-canvas);"
               />
-              <div style="display:flex;gap:18px;font-size:13.5px;">
+              <div style="display:flex;gap:18px;font-size:0.84375rem;">
                 <label style="display:flex;align-items:center;gap:6px;">
                   <input
                     type="checkbox"
@@ -2564,7 +2565,7 @@ export default function AdminConsole() {
           <div class="modal-box" style="max-width:420px;padding:24px;">
             <form onSubmit={submitGxAdjust} style="display:grid;gap:12px;">
               <h3 class="serif" style="margin:0;">调整 GX 币 · {gxTarget.nickname}</h3>
-              <div style="font-size:13px;color:var(--ink-muted);">
+              <div style="font-size:0.8125rem;color:var(--ink-muted);">
                 当前可用 GX 币：<strong>{gxTarget.gx_coins_balance ?? 0}</strong> 枚（正数发放，负数扣减）
               </div>
               <input
@@ -2598,7 +2599,7 @@ export default function AdminConsole() {
           <div class="modal-box" style="max-width:420px;padding:24px;">
             <form onSubmit={submitPointAdjust} style="display:grid;gap:12px;">
               <h3 class="serif" style="margin:0;">调整学分 · {pointTarget.nickname}</h3>
-              <div style="font-size:13px;color:var(--ink-muted);">
+              <div style="font-size:0.8125rem;color:var(--ink-muted);">
                 当前可用学分：<strong>{pointTarget.points_balance}</strong>（正数加分，负数扣分）
               </div>
               <input
@@ -2637,7 +2638,7 @@ export default function AdminConsole() {
 
               <div class="grid-2">
                 <div>
-                  <label style="font-size:12px;color:var(--ink-muted);display:block;margin-bottom:4px;">发送范围</label>
+                  <label style="font-size:0.75rem;color:var(--ink-muted);display:block;margin-bottom:4px;">发送范围</label>
                   <select
                     value={editingMsg.recipientUserId}
                     onChange={(e) =>
@@ -2654,7 +2655,7 @@ export default function AdminConsole() {
                   </select>
                 </div>
                 <div>
-                  <label style="font-size:12px;color:var(--ink-muted);display:block;margin-bottom:4px;">消息分类</label>
+                  <label style="font-size:0.75rem;color:var(--ink-muted);display:block;margin-bottom:4px;">消息分类</label>
                   <select
                     value={editingMsg.category}
                     onChange={(e) =>
@@ -2701,7 +2702,7 @@ export default function AdminConsole() {
                 style="width:100%;height:38px;padding:0 12px;border-radius:8px;border:1px solid var(--border-strong);background:var(--bg-canvas);"
               />
 
-              <div style="display:flex;gap:18px;font-size:13.5px;">
+              <div style="display:flex;gap:18px;font-size:0.84375rem;">
                 <label style="display:flex;align-items:center;gap:6px;">
                   <input
                     type="checkbox"
@@ -2745,7 +2746,7 @@ export default function AdminConsole() {
             <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:14px;">
               <div>
                 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px;">
-                  <span class="mono" style="font-size:12px;font-weight:700;">{activeAdminTicket.ticket_no}</span>
+                  <span class="mono" style="font-size:0.75rem;font-weight:700;">{activeAdminTicket.ticket_no}</span>
                   <span class="badge badge-muted">
                     学伴：{activeAdminTicket.user_nickname || activeAdminTicket.user_id}
                   </span>
@@ -2753,9 +2754,9 @@ export default function AdminConsole() {
                     {TKT_CAT_LABEL[activeAdminTicket.category] || activeAdminTicket.category}
                   </span>
                 </div>
-                <h3 class="serif" style="margin:0;font-size:19px;">{activeAdminTicket.subject}</h3>
+                <h3 class="serif" style="margin:0;font-size:1.1875rem;">{activeAdminTicket.subject}</h3>
                 {activeAdminTicket.related_url && (
-                  <div style="font-size:12.5px;color:var(--ink-muted);margin-top:4px;">
+                  <div style="font-size:0.78125rem;color:var(--ink-muted);margin-top:4px;">
                     关联位置：{activeAdminTicket.related_url}
                   </div>
                 )}
@@ -2775,7 +2776,7 @@ export default function AdminConsole() {
                       isAdmin ? "var(--brand-soft)" : "var(--bg-subtle)"
                     };border:1px solid ${isAdmin ? "var(--brand-ring)" : "var(--border-hairline)"};`}
                   >
-                    <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:6px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.75rem;margin-bottom:6px;">
                       <strong style={`color:${isAdmin ? "var(--brand)" : "var(--ink-primary)"};`}>
                         {isAdmin ? `超管 (${r.sender_nickname || "管理员"})` : `学伴 (${r.sender_nickname || "提问者"})`}
                       </strong>
@@ -2783,7 +2784,7 @@ export default function AdminConsole() {
                         {fmtTime(r.created_at)}
                       </span>
                     </div>
-                    <div style="font-size:14px;line-height:1.75;white-space:pre-wrap;">{r.body}</div>
+                    <div style="font-size:0.875rem;line-height:1.75;white-space:pre-wrap;">{r.body}</div>
                   </div>
                 );
               })}
@@ -2807,7 +2808,7 @@ export default function AdminConsole() {
                     直接完结工单
                   </button>
                 ) : (
-                  <span style="font-size:12.5px;color:var(--ink-muted);">该工单当前已完结（发送回复可重新通知学伴）</span>
+                  <span style="font-size:0.78125rem;color:var(--ink-muted);">该工单当前已完结（发送回复可重新通知学伴）</span>
                 )}
                 <div style="display:flex;gap:8px;">
                   <button
@@ -2847,7 +2848,7 @@ export default function AdminConsole() {
                   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
                     <div>
                       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                        <h3 class="serif" style="margin:0;font-size:20px;">
+                        <h3 class="serif" style="margin:0;font-size:1.25rem;">
                           {activityDetail.user.nickname}
                         </h3>
                         <span class="badge badge-brand">{activityDetail.user.role}</span>
@@ -2856,10 +2857,10 @@ export default function AdminConsole() {
                           <span class="badge badge-muted">账号：{activityDetail.credential.login_id}</span>
                         )}
                       </div>
-                      <div class="mono" style="font-size:12px;color:var(--ink-muted);margin-top:4px;">
+                      <div class="mono" style="font-size:0.75rem;color:var(--ink-muted);margin-top:4px;">
                         ID：{activityDetail.user.id} · 注册于 {fmtTime(activityDetail.user.created_at)} · 目标考期：{activityDetail.user.target_exam}
                       </div>
-                      <div style="font-size:13px;color:var(--ink-secondary);margin-top:6px;">
+                      <div style="font-size:0.8125rem;color:var(--ink-secondary);margin-top:6px;">
                         推荐人：{activityDetail.referral?.referrer_name ?? (activityDetail.referral?.referred_at ? "已注销" : "尚未绑定")}
                         {activityDetail.referral?.referrer_id && `（${activityDetail.referral.referrer_id}）`}
                         {" · "}已推荐 {activityDetail.referral?.referral_count ?? 0} 人
@@ -2873,26 +2874,26 @@ export default function AdminConsole() {
                   {/* Summary metrics */}
                   <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;">
                     <div style="padding:10px 12px;border-radius:10px;background:var(--bg-subtle);">
-                      <div style="font-size:11.5px;color:var(--ink-muted);">可用 / 累计学分</div>
-                      <div class="tabular" style="font-size:17px;font-weight:700;color:var(--accent-amber);margin-top:2px;">
+                      <div style="font-size:0.71875rem;color:var(--ink-muted);">可用 / 累计学分</div>
+                      <div class="tabular" style="font-size:1.0625rem;font-weight:700;color:var(--accent-amber);margin-top:2px;">
                         {activityDetail.user.points_balance} / {activityDetail.user.points_lifetime}
                       </div>
                     </div>
                     <div style="padding:10px 12px;border-radius:10px;background:var(--bg-subtle);">
-                      <div style="font-size:11.5px;color:var(--ink-muted);">最近作答记录</div>
-                      <div class="tabular" style="font-size:17px;font-weight:700;color:var(--brand);margin-top:2px;">
+                      <div style="font-size:0.71875rem;color:var(--ink-muted);">最近作答记录</div>
+                      <div class="tabular" style="font-size:1.0625rem;font-weight:700;color:var(--brand);margin-top:2px;">
                         {activityDetail.attempts.length} 条
                       </div>
                     </div>
                     <div style="padding:10px 12px;border-radius:10px;background:var(--bg-subtle);">
-                      <div style="font-size:11.5px;color:var(--ink-muted);">收藏 / 草稿</div>
-                      <div class="tabular" style="font-size:17px;font-weight:700;margin-top:2px;">
+                      <div style="font-size:0.71875rem;color:var(--ink-muted);">收藏 / 草稿</div>
+                      <div class="tabular" style="font-size:1.0625rem;font-weight:700;margin-top:2px;">
                         {activityDetail.bookmarks.length} / {activityDetail.drafts.length}
                       </div>
                     </div>
                     <div style="padding:10px 12px;border-radius:10px;background:var(--bg-subtle);">
-                      <div style="font-size:11.5px;color:var(--ink-muted);">连续打卡</div>
-                      <div class="tabular" style="font-size:17px;font-weight:700;margin-top:2px;">
+                      <div style="font-size:0.71875rem;color:var(--ink-muted);">连续打卡</div>
+                      <div class="tabular" style="font-size:1.0625rem;font-weight:700;margin-top:2px;">
                         {activityDetail.user.checkin_streak} 天
                       </div>
                     </div>
@@ -2933,12 +2934,12 @@ export default function AdminConsole() {
                   {activityModalTab === "views" && (
                     <div style="display:grid;gap:8px;">
                       {(activityDetail.views || []).length === 0 ? (
-                        <div style="font-size:13px;color:var(--ink-muted);padding:12px 0;">暂无文档浏览记录。</div>
+                        <div style="font-size:0.8125rem;color:var(--ink-muted);padding:12px 0;">暂无文档浏览记录。</div>
                       ) : (
                         (activityDetail.views || []).map((v) => (
                           <div
                             key={v.id}
-                            style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 12px;border-radius:9px;background:var(--bg-subtle);font-size:13px;"
+                            style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 12px;border-radius:9px;background:var(--bg-subtle);font-size:0.8125rem;"
                           >
                             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                               <span class="badge badge-brand">
@@ -2946,7 +2947,7 @@ export default function AdminConsole() {
                               </span>
                               <span>{v.title || v.article_id}</span>
                             </div>
-                            <span class="mono" style="font-size:11.5px;color:var(--ink-muted);white-space:nowrap;">
+                            <span class="mono" style="font-size:0.71875rem;color:var(--ink-muted);white-space:nowrap;">
                               {fmtTime(v.created_at)}
                             </span>
                           </div>
@@ -2958,14 +2959,14 @@ export default function AdminConsole() {
                   {activityModalTab === "ledger" && (
                     <div style="display:grid;gap:8px;">
                       {activityDetail.ledger.length === 0 ? (
-                        <div style="font-size:13px;color:var(--ink-muted);padding:12px 0;">暂无学习或学分动态。</div>
+                        <div style="font-size:0.8125rem;color:var(--ink-muted);padding:12px 0;">暂无学习或学分动态。</div>
                       ) : (
                         activityDetail.ledger.map((item) => {
                           const meta = ACTIVITY_META[item.event_type] || { label: item.event_type, cls: "badge-muted" };
                           return (
                             <div
                               key={item.id}
-                              style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 12px;border-radius:9px;background:var(--bg-subtle);font-size:13px;"
+                              style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 12px;border-radius:9px;background:var(--bg-subtle);font-size:0.8125rem;"
                             >
                               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                                 <span class={`badge ${meta.cls}`}>{meta.label}</span>
@@ -2975,7 +2976,7 @@ export default function AdminConsole() {
                                 <strong class="tabular" style={`color:${item.delta >= 0 ? "var(--ok)" : "var(--err)"};`}>
                                   {item.delta >= 0 ? `+${item.delta}` : item.delta}
                                 </strong>
-                                <span class="mono" style="font-size:11.5px;color:var(--ink-muted);">
+                                <span class="mono" style="font-size:0.71875rem;color:var(--ink-muted);">
                                   {fmtTime(item.created_at)}
                                 </span>
                               </div>
@@ -2989,7 +2990,7 @@ export default function AdminConsole() {
                   {activityModalTab === "attempts" && (
                     <div class="table-scroll">
                       {activityDetail.attempts.length === 0 ? (
-                        <div style="font-size:13px;color:var(--ink-muted);padding:12px 0;">该学伴暂未提交过作答。</div>
+                        <div style="font-size:0.8125rem;color:var(--ink-muted);padding:12px 0;">该学伴暂未提交过作答。</div>
                       ) : (
                         <table class="data-table">
                           <thead>
@@ -3004,11 +3005,11 @@ export default function AdminConsole() {
                           <tbody>
                             {activityDetail.attempts.map((a) => (
                               <tr key={a.id}>
-                                <td class="mono" style="font-size:11.5px;color:var(--ink-muted);white-space:nowrap;">
+                                <td class="mono" style="font-size:0.71875rem;color:var(--ink-muted);white-space:nowrap;">
                                   {fmtTime(a.created_at)}
                                 </td>
-                                <td class="mono" style="font-size:12px;">{a.question_id}</td>
-                                <td style="font-size:12px;color:var(--ink-secondary);">
+                                <td class="mono" style="font-size:0.75rem;">{a.question_id}</td>
+                                <td style="font-size:0.75rem;color:var(--ink-secondary);">
                                   {a.bank_type} {a.chapter_code ? `· ${a.chapter_code}` : ""}
                                 </td>
                                 <td>
@@ -3019,7 +3020,7 @@ export default function AdminConsole() {
                                     <span class="badge badge-amber" style="margin-left:4px;">蒙对</span>
                                   )}
                                 </td>
-                                <td class="tabular" style="font-size:12px;color:var(--ink-muted);">
+                                <td class="tabular" style="font-size:0.75rem;color:var(--ink-muted);">
                                   {a.duration_ms > 0 ? `${Math.round(a.duration_ms / 1000)}s` : "—"}
                                 </td>
                               </tr>
@@ -3033,11 +3034,11 @@ export default function AdminConsole() {
                   {activityModalTab === "saved" && (
                     <div style="display:grid;gap:14px;">
                       <div>
-                        <div style="font-size:13px;font-weight:700;margin-bottom:6px;">
+                        <div style="font-size:0.8125rem;font-weight:700;margin-bottom:6px;">
                           收藏记录 ({activityDetail.bookmarks.length})
                         </div>
                         {activityDetail.bookmarks.length === 0 ? (
-                          <div style="font-size:12.5px;color:var(--ink-muted);">暂无收藏。</div>
+                          <div style="font-size:0.78125rem;color:var(--ink-muted);">暂无收藏。</div>
                         ) : (
                           <div style="display:flex;flex-wrap:wrap;gap:6px;">
                             {activityDetail.bookmarks.map((b, i) => (
@@ -3050,17 +3051,17 @@ export default function AdminConsole() {
                       </div>
 
                       <div>
-                        <div style="font-size:13px;font-weight:700;margin-bottom:6px;">
+                        <div style="font-size:0.8125rem;font-weight:700;margin-bottom:6px;">
                           案例/论文草稿 ({activityDetail.drafts.length})
                         </div>
                         {activityDetail.drafts.length === 0 ? (
-                          <div style="font-size:12.5px;color:var(--ink-muted);">暂无草稿。</div>
+                          <div style="font-size:0.78125rem;color:var(--ink-muted);">暂无草稿。</div>
                         ) : (
                           <div style="display:grid;gap:6px;">
                             {activityDetail.drafts.map((d, i) => (
                               <div
                                 key={i}
-                                style="padding:7px 10px;border-radius:8px;background:var(--bg-subtle);font-size:12.5px;display:flex;justify-content:space-between;"
+                                style="padding:7px 10px;border-radius:8px;background:var(--bg-subtle);font-size:0.78125rem;display:flex;justify-content:space-between;"
                               >
                                 <span>
                                   {d.target_type} · {d.target_id}（{d.content_len} 字）
@@ -3073,17 +3074,17 @@ export default function AdminConsole() {
                       </div>
 
                       <div>
-                        <div style="font-size:13px;font-weight:700;margin-bottom:6px;">
+                        <div style="font-size:0.8125rem;font-weight:700;margin-bottom:6px;">
                           提交工单 ({activityDetail.tickets.length})
                         </div>
                         {activityDetail.tickets.length === 0 ? (
-                          <div style="font-size:12.5px;color:var(--ink-muted);">暂无工单。</div>
+                          <div style="font-size:0.78125rem;color:var(--ink-muted);">暂无工单。</div>
                         ) : (
                           <div style="display:grid;gap:6px;">
                             {activityDetail.tickets.map((t) => (
                               <div
                                 key={t.id}
-                                style="padding:7px 10px;border-radius:8px;background:var(--bg-subtle);font-size:12.5px;display:flex;justify-content:space-between;"
+                                style="padding:7px 10px;border-radius:8px;background:var(--bg-subtle);font-size:0.78125rem;display:flex;justify-content:space-between;"
                               >
                                 <span>
                                   [{t.ticket_no}] {t.subject}

@@ -1,0 +1,15 @@
+:is(
+  [data-dialog-drag-handle],
+  dialog > header,
+  dialog > .article-media-header,
+  .modal-box .search-input-row,
+  .modal-box :is(h2, h3):first-of-type
+) {
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+
+[data-dialog-drag-positioned] {
+  translate: var(--dialog-drag-x, 0px) var(--dialog-drag-y, 0px);
+}

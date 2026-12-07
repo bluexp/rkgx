@@ -2,6 +2,7 @@
 import BaseLayout from "@/layouts/BaseLayout.astro";
 import BookmarkButton from "@/components/BookmarkButton";
 import ArticleMetaBar from "@/components/ArticleMetaBar";
+import { blogCovers } from "@/lib/blog-covers";
 
 const db = Astro.locals.runtime.env.DB_CONTENT;
 const dbUser = Astro.locals.runtime.env.DB_USER;
@@ -20,6 +21,7 @@ const post = await db
   }>();
 
 if (!post) return new Response(null, { status: 404 });
+const cover = blogCovers[slug];
 
 const [bookmarkedRow, viewStatRow] = await Promise.all([
   user
@@ -71,6 +73,7 @@ const initialViews = viewStatRow?.view_count ?? 0;
         </div>
       </div>
       {post.summary && <p class="article-summary">{post.summary}</p>}
+      {cover && <img class="blog-cover" src={cover.src} alt={cover.alt} fetchpriority="high" decoding="async" />}
       <div class="prose" set:html={post.body_html} />
       <div style="margin-top:28px;padding-top:18px;border-top:1px solid var(--border-hairline);display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;">
         <a href="/blog/" class="btn btn-secondary btn-sm">← 全部博客</a>
@@ -79,3 +82,7 @@ const initialViews = viewStatRow?.view_count ?? 0;
     </article>
   </div>
 </BaseLayout>
+
+<style>
+  .blog-cover { display: block; width: 100%; max-height: 420px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius-sm); margin: 0 0 24px; }
+</style>

@@ -132,7 +132,7 @@ const { panels } = Astro.props;
 
   .article-media-header h2 {
     margin: 0;
-    font-size: clamp(1rem, 2.2vw, 1.3rem);
+    font-size: clamp(1rem, calc(2.2vw * var(--font-scale)), 1.3rem);
     line-height: 1.4;
     overflow-wrap: anywhere;
   }

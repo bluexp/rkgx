@@ -19,7 +19,7 @@ const mpOAuthEnabled = Boolean(env.WECHAT_MP_APP_ID && env.WECHAT_MP_APP_SECRET)
 const openQrEnabled = Boolean(env.WECHAT_OPEN_APP_ID && env.WECHAT_OPEN_APP_SECRET);
 ---
 
-<BaseLayout title="微信登录" activeNav="me" hideMobileTabbar={true}>
+<BaseLayout title="登录" activeNav="me" hideMobileTabbar={true}>
   <section class="wrap" style="padding:48px 18px 64px;">
     {reverifyDeletion ? (
       <p style="text-align:center;">请重新登录要注销的账号。登录后还需确认注销。</p>
@@ -38,6 +38,7 @@ const openQrEnabled = Boolean(env.WECHAT_OPEN_APP_ID && env.WECHAT_OPEN_APP_SECR
     <WeChatLoginCard
       client:load
       nextUrl={nextUrl}
+      initialTab={Astro.url.searchParams.get("tab") === "password" ? "password" : "wechat"}
       accountName={accountName}
       inWeChat={inWeChat}
       mpOAuthEnabled={mpOAuthEnabled}

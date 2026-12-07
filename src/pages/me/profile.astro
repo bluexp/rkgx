@@ -138,26 +138,26 @@ if (Astro.request.method === "POST") {
 
 <style>
   .profile-details { max-width: 640px; padding-block: 32px 64px; }
-  .back { color: var(--brand); font-size: 14px; }
-  h1 { margin: 16px 0 20px; font-size: clamp(30px, 6vw, 42px); }
+  .back { color: var(--brand); font-size: 0.875rem; }
+  h1 { margin: 16px 0 20px; font-size: clamp(1.875rem, calc(6vw * var(--font-scale)), 2.625rem); }
   h1::after { content: ""; display: block; width: 28px; height: 2px; margin-top: 10px; background: var(--brand); }
   .identity, .actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
   .identity { margin-bottom: 22px; }
   section { padding-block: 20px; border-top: 1px solid var(--border-hairline); }
-  h2 { margin: 0 0 13px; font-size: 20px; }
+  h2 { margin: 0 0 13px; font-size: 1.25rem; }
   .field { display: grid; gap: 7px; padding-block: 12px; }
   .field + .field { border-top: 1px solid var(--border-hairline); }
   .field > label:not(.checkbox) { font-weight: 600; }
   input[type="month"], select, .profile-details :global(.profile-editor-field input), .profile-details :global(.profile-editor-field select) { max-width: 18rem; width: 100%; min-height: 40px; padding: 8px 10px; font: inherit; color: var(--ink-primary); background: var(--bg-canvas); border: 1px solid var(--border-strong); border-radius: 6px; }
   .profile-details :global(.profile-editor-fields) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
-  .profile-details :global(.profile-editor-field label) { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; margin-bottom: 6px; font-size: 14px; }
+  .profile-details :global(.profile-editor-field label) { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; margin-bottom: 6px; font-size: 0.875rem; }
   @media (max-width: 600px) {
     .profile-details :global(.profile-editor-fields) { grid-template-columns: 1fr; }
     .profile-details :global(.profile-editor-field label) { max-width: 18rem; }
   }
-  .checkbox { display: flex; gap: 8px; align-items: baseline; color: var(--ink-secondary); font-size: 14px; }
+  .checkbox { display: flex; gap: 8px; align-items: baseline; color: var(--ink-secondary); font-size: 0.875rem; }
   .checkbox input { accent-color: var(--brand); }
-  .detail { font-size: 14px; color: var(--ink-muted); }
+  .detail { font-size: 0.875rem; color: var(--ink-muted); }
   .error { color: var(--err); }
   .actions p { margin: 0; }
   .account-security { margin-top: 24px; scroll-margin-top: 80px; }

@@ -1,0 +1,82 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import DeveloperConsole from "@/components/DeveloperConsole";
+import DeveloperAgentPrompt from "@/components/DeveloperAgentPrompt";
+import { DEVELOPER_AGENT_DOCUMENT, OPEN_API_PATH } from "@/lib/developer-api";
+import {
+  buildDeveloperAgentPrompt, developerCurl, developerEndpoints, developerErrors, developerQuota, developerResponseFields,
+} from "@/lib/developer-docs";
+import "@/styles/developers.css";
+
+const loggedIn = Boolean(Astro.locals.user);
+const siteOrigin = Astro.locals.runtime.env.SITE_ORIGIN || Astro.url.origin;
+const baseUrl = new URL(OPEN_API_PATH, siteOrigin).href;
+const agentPrompt = buildDeveloperAgentPrompt(siteOrigin);
+---
+
+<BaseLayout title="开发者中心" activeNav="developers" description="创建 API 密钥和智能体提示词，查阅软考高项开放接口与 OpenAPI 规范。">
+  <div class="wrap developer-page">
+    <header class="developer-hero">
+      <h1>开发者中心</h1>
+      <p>将软考高项章节、文章目录、试卷和公开样题接入智能体或应用。</p>
+      <nav class="developer-actions" aria-label="开发者中心页内导航">
+        <a href="#agent-setup">智能体接入</a>
+        <a href="#api-docs">API 文档</a>
+      </nav>
+    </header>
+
+    <section class="developer-section" aria-labelledby="developer-account-title">
+      <h2 id="developer-account-title">账号与密钥</h2>
+      {loggedIn ? (
+        <>
+          <DeveloperConsole client:load agentPrompt={agentPrompt} />
+          <noscript>请启用 JavaScript 以管理开发者账号与密钥。<a href={DEVELOPER_AGENT_DOCUMENT}>查看提示词</a></noscript>
+        </>
+      ) : (
+        <>
+          <div class="developer-signin">
+            <p>登录网站后注册开发者。创建 API 密钥时会自动提供智能体提示词。</p>
+            <a class="btn btn-primary" href="/login/?next=%2Fdevelopers%2F">登录后注册</a>
+          </div>
+          <DeveloperAgentPrompt client:load prompt={agentPrompt} />
+        </>
+      )}
+    </section>
+
+    <section class="developer-section" id="api-docs" aria-labelledby="developer-docs-title">
+      <div class="developer-docs-intro">
+        <h2 id="developer-docs-title">API 文档</h2>
+        <p>从服务端经 HTTPS 发起请求，在 <code>Authorization</code> 请求头发送 Bearer 密钥。请将密钥保存在服务端环境变量中。</p>
+        <pre><code>{developerCurl(baseUrl)}</code></pre>
+      </div>
+
+      <div class="developer-endpoints" aria-label="接口列表">
+        {developerEndpoints.map((endpoint) => (
+          <details>
+            <summary>
+              <span class="developer-endpoint-title">{endpoint.title}</span>
+              <code><span>GET</span> {endpoint.path}</code>
+            </summary>
+            <div class="developer-endpoint-detail">
+              <p>{endpoint.description}</p>
+              {endpoint.parameters && <ul>
+                {endpoint.parameters.map((parameter) => <li><code>{parameter.name}</code> {parameter.description}</li>)}
+              </ul>}
+              <p>响应字段 <code>{developerResponseFields(endpoint)}</code></p>
+            </div>
+          </details>
+        ))}
+      </div>
+
+      <div class="developer-docs-tail">
+        <p>接口返回 JSON，成功响应包含 <code>ok: true</code>。响应中的 <code>url</code> 为站内相对路径。文章正文和完整题库可在网站阅读和练习。</p>
+        <p>{developerQuota}</p>
+        <dl class="developer-errors">
+          {Object.entries(developerErrors).map(([status, description]) => (
+            <div><dt><code>{status}</code></dt><dd>{description}</dd></div>
+          ))}
+        </dl>
+      </div>
+    </section>
+  </div>
+</BaseLayout>

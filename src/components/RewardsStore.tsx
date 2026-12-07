@@ -325,14 +325,14 @@ export default function RewardsStore(props: Props) {
   const visibleRewards = catFilter === "all" ? rewards : rewards.filter((r) => r.category === catFilter);
 
   const tabBtnStyle = (active: boolean) =>
-    `position:relative;padding:10px 2px 12px;border:0;background:transparent;font-size:14.5px;font-weight:${
+    `position:relative;padding:10px 2px 12px;border:0;background:transparent;font-size:0.90625rem;font-weight:${
       active ? "800" : "500"
     };color:${active ? "var(--ink-primary)" : "var(--ink-muted)"};cursor:pointer;white-space:nowrap;`;
 
   const thStyle =
-    "padding:8px 12px 10px;text-align:left;font-size:12.5px;font-weight:600;color:var(--ink-muted);border-bottom:1px solid var(--border-hairline);white-space:nowrap;";
+    "padding:8px 12px 10px;text-align:left;font-size:0.78125rem;font-weight:600;color:var(--ink-muted);border-bottom:1px solid var(--border-hairline);white-space:nowrap;";
   const tdStyle =
-    "padding:13px 12px;font-size:13.5px;border-bottom:1px solid var(--border-hairline);";
+    "padding:13px 12px;font-size:0.84375rem;border-bottom:1px solid var(--border-hairline);";
 
   return (
     <div>
@@ -343,27 +343,27 @@ export default function RewardsStore(props: Props) {
             <>
               <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:18px;">
                 <div>
-                  <span class="tabular" style="font-size:32px;font-weight:800;color:var(--accent-amber);letter-spacing:-0.02em;">
+                  <span class="tabular" style="font-size:2rem;font-weight:800;color:var(--accent-amber);letter-spacing:-0.02em;">
                     {gxBalance}
                   </span>
-                  <span style="font-size:13.5px;font-weight:600;color:var(--accent-amber);margin-left:5px;">GX 币</span>
+                  <span style="font-size:0.84375rem;font-weight:600;color:var(--accent-amber);margin-left:5px;">GX 币</span>
                 </div>
                 <div>
-                  <span class="tabular" style="font-size:32px;font-weight:800;color:var(--ink-primary);letter-spacing:-0.02em;">
+                  <span class="tabular" style="font-size:2rem;font-weight:800;color:var(--ink-primary);letter-spacing:-0.02em;">
                     {balance}
                   </span>
-                  <span style="font-size:13.5px;font-weight:600;color:var(--ink-secondary);margin-left:5px;">学分</span>
+                  <span style="font-size:0.84375rem;font-weight:600;color:var(--ink-secondary);margin-left:5px;">学分</span>
                 </div>
               </div>
-              <div class="tabular" style="font-size:13px;color:var(--ink-muted);margin-top:4px;">
+              <div class="tabular" style="font-size:0.8125rem;color:var(--ink-muted);margin-top:4px;">
                 今日 +{todayEarned} 分 · 累计 {lifetime} 分 · 连续签到 {streak} 天
                 {checkinMsg && <span style="margin-left:10px;color:var(--brand);font-weight:600;">{checkinMsg}</span>}
               </div>
             </>
           ) : (
             <>
-              <h1 style="margin:0;font-size:26px;font-weight:800;letter-spacing:-0.02em;">GX 币商城与学分</h1>
-              <div style="font-size:13.5px;color:var(--ink-muted);margin-top:4px;">
+              <h1 style="margin:0;font-size:1.625rem;font-weight:800;letter-spacing:-0.02em;">GX 币商城与学分</h1>
+              <div style="font-size:0.84375rem;color:var(--ink-muted);margin-top:4px;">
                 登录后每日签到、看笔记、做题即可累积学分与 GX 币
               </div>
             </>
@@ -387,7 +387,7 @@ export default function RewardsStore(props: Props) {
           </button>
           <a
             href="/rewards/rules/"
-            style="font-size:13.5px;font-weight:600;color:var(--ink-secondary);text-decoration:underline;text-underline-offset:3px;"
+            style="font-size:0.84375rem;font-weight:600;color:var(--ink-secondary);text-decoration:underline;text-underline-offset:3px;"
           >
             学分规则
           </a>
@@ -473,7 +473,7 @@ export default function RewardsStore(props: Props) {
       {tab === "catalog" && (
         <div>
           {rewards.length > 0 && (
-            <div style="display:flex;flex-wrap:wrap;gap:16px;margin-bottom:16px;font-size:13px;">
+            <div style="display:flex;flex-wrap:wrap;gap:16px;margin-bottom:16px;font-size:0.8125rem;">
               {(
                 [
                   ["all", "全部"],
@@ -500,7 +500,7 @@ export default function RewardsStore(props: Props) {
           )}
 
           {visibleRewards.length === 0 ? (
-            <div style="padding:32px 0;font-size:14px;color:var(--ink-muted);">
+            <div style="padding:32px 0;font-size:0.875rem;color:var(--ink-muted);">
               兑换礼品正在筹备上新，日常学习获得的学分与 GX 币长期保留。
             </div>
           ) : (
@@ -517,21 +517,21 @@ export default function RewardsStore(props: Props) {
                     style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:16px;padding:16px 2px;border-bottom:1px solid var(--border-hairline);"
                   >
                     <div style="max-width:620px;min-width:220px;flex:1;">
-                      <div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-muted);margin-bottom:4px;">
+                      <div style="display:flex;align-items:center;gap:8px;font-size:0.75rem;color:var(--ink-muted);margin-bottom:4px;">
                         <span>{catLabel}</span>
                         <span>·</span>
                         <span class="tabular">{item.stock < 0 ? "库存充足" : `剩余 ${item.stock} 份`}</span>
                       </div>
-                      <div style="font-size:16px;font-weight:700;color:var(--ink-primary);">{item.title}</div>
+                      <div style="font-size:1rem;font-weight:700;color:var(--ink-primary);">{item.title}</div>
                       {item.description && (
-                        <div style="font-size:13.5px;color:var(--ink-secondary);margin-top:3px;line-height:1.6;">
+                        <div style="font-size:0.84375rem;color:var(--ink-secondary);margin-top:3px;line-height:1.6;">
                           {item.description}
                         </div>
                       )}
                     </div>
 
                     <div style="display:flex;align-items:center;gap:14px;flex-shrink:0;">
-                      <div class="tabular" style="font-size:15px;font-weight:700;color:var(--accent-amber);">
+                      <div class="tabular" style="font-size:0.9375rem;font-weight:700;color:var(--accent-amber);">
                         {formatCostText(gx, pts)}
                       </div>
                       <button
@@ -563,11 +563,11 @@ export default function RewardsStore(props: Props) {
       {tab === "orders" && (
         <div>
           {!props.isLoggedIn ? (
-            <p style="margin:0;padding:24px 0;font-size:14px;color:var(--ink-muted);">
+            <p style="margin:0;padding:24px 0;font-size:0.875rem;color:var(--ink-muted);">
               请先 <a href="/login/?next=/rewards/" style="color:var(--brand);text-decoration:underline;">微信登录</a> 查看兑换订单。
             </p>
           ) : redemptions.length === 0 ? (
-            <p style="margin:0;padding:24px 0;font-size:14px;color:var(--ink-muted);">暂无兑换订单。</p>
+            <p style="margin:0;padding:24px 0;font-size:0.875rem;color:var(--ink-muted);">暂无兑换订单。</p>
           ) : (
             <div style="overflow-x:auto;">
               <table style="width:100%;border-collapse:collapse;">
@@ -595,7 +595,7 @@ export default function RewardsStore(props: Props) {
                           {formatCostText(r.gx_coins_spent || 0, r.points_spent || 0)}
                         </td>
                         <td style={`${tdStyle}font-weight:600;color:${st.color};`}>{st.label}</td>
-                        <td class="tabular" style={`${tdStyle}font-size:12.5px;color:var(--ink-muted);white-space:nowrap;`}>
+                        <td class="tabular" style={`${tdStyle}font-size:0.78125rem;color:var(--ink-muted);white-space:nowrap;`}>
                           {formatBeijingTime(r.created_at)}
                         </td>
                       </tr>
@@ -612,11 +612,11 @@ export default function RewardsStore(props: Props) {
       {tab === "gx_ledger" && (
         <div>
           {!props.isLoggedIn ? (
-            <p style="margin:0;padding:24px 0;font-size:14px;color:var(--ink-muted);">
+            <p style="margin:0;padding:24px 0;font-size:0.875rem;color:var(--ink-muted);">
               请先 <a href="/login/?next=/rewards/" style="color:var(--brand);text-decoration:underline;">微信登录</a> 查看 GX 币明细。
             </p>
           ) : gxLedger.length === 0 ? (
-            <p style="margin:0;padding:24px 0;font-size:14px;color:var(--ink-muted);">暂无 GX 币收支记录。</p>
+            <p style="margin:0;padding:24px 0;font-size:0.875rem;color:var(--ink-muted);">暂无 GX 币收支记录。</p>
           ) : (
             <div style="overflow-x:auto;">
               <table style="width:100%;border-collapse:collapse;">
@@ -641,7 +641,7 @@ export default function RewardsStore(props: Props) {
                       <td class="tabular" style={`${tdStyle}white-space:nowrap;`}>
                         {row.balance_after} GX
                       </td>
-                      <td class="tabular" style={`${tdStyle}font-size:12.5px;color:var(--ink-muted);white-space:nowrap;`}>
+                      <td class="tabular" style={`${tdStyle}font-size:0.78125rem;color:var(--ink-muted);white-space:nowrap;`}>
                         {formatBeijingTime(row.created_at)}
                       </td>
                     </tr>
@@ -657,11 +657,11 @@ export default function RewardsStore(props: Props) {
       {tab === "ledger" && (
         <div>
           {!props.isLoggedIn ? (
-            <p style="margin:0;padding:24px 0;font-size:14px;color:var(--ink-muted);">
+            <p style="margin:0;padding:24px 0;font-size:0.875rem;color:var(--ink-muted);">
               请先 <a href="/login/?next=/rewards/" style="color:var(--brand);text-decoration:underline;">微信登录</a> 查看学分明细。
             </p>
           ) : ledger.length === 0 ? (
-            <p style="margin:0;padding:24px 0;font-size:14px;color:var(--ink-muted);">暂无学分记录。</p>
+            <p style="margin:0;padding:24px 0;font-size:0.875rem;color:var(--ink-muted);">暂无学分记录。</p>
           ) : (
             <div style="overflow-x:auto;">
               <table style="width:100%;border-collapse:collapse;">
@@ -686,7 +686,7 @@ export default function RewardsStore(props: Props) {
                       <td class="tabular" style={`${tdStyle}white-space:nowrap;`}>
                         {row.balance_after}
                       </td>
-                      <td class="tabular" style={`${tdStyle}font-size:12.5px;color:var(--ink-muted);white-space:nowrap;`}>
+                      <td class="tabular" style={`${tdStyle}font-size:0.78125rem;color:var(--ink-muted);white-space:nowrap;`}>
                         {formatBeijingTime(row.created_at)}
                       </td>
                     </tr>
@@ -714,15 +714,15 @@ export default function RewardsStore(props: Props) {
                 <div class="badge badge-ok" style="margin-bottom:10px;">
                   兑换成功
                 </div>
-                <h3 class="serif" style="margin:0 0 8px;font-size:21px;">
+                <h3 class="serif" style="margin:0 0 8px;font-size:1.3125rem;">
                   {redeemSuccess.rewardTitle}
                 </h3>
-                <p style="margin:0 0 14px;font-size:13.5px;color:var(--ink-secondary);">
+                <p style="margin:0 0 14px;font-size:0.84375rem;color:var(--ink-secondary);">
                   {activeReward.delivery_hint}
                 </p>
                 <div style="padding:14px;border-radius:12px;background:var(--bg-subtle);border:1px dashed var(--brand);margin-bottom:16px;">
-                  <div style="font-size:12px;color:var(--ink-muted);">专属兑换凭证码</div>
-                  <div class="mono" style="font-size:24px;font-weight:700;color:var(--brand);margin-top:4px;">
+                  <div style="font-size:0.75rem;color:var(--ink-muted);">专属兑换凭证码</div>
+                  <div class="mono" style="font-size:1.5rem;font-weight:700;color:var(--brand);margin-top:4px;">
                     {redeemSuccess.voucherCode}
                   </div>
                 </div>
@@ -741,10 +741,10 @@ export default function RewardsStore(props: Props) {
               <form onSubmit={submitRedeem} style="display:grid;gap:14px;">
                 <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
                   <div>
-                    <h3 class="serif" style="margin:0;font-size:19px;">
+                    <h3 class="serif" style="margin:0;font-size:1.1875rem;">
                       确认兑换：{activeReward.title}
                     </h3>
-                    <div style="font-size:13px;color:var(--ink-muted);margin-top:4px;">
+                    <div style="font-size:0.8125rem;color:var(--ink-muted);margin-top:4px;">
                       消耗{" "}
                       <strong style="color:var(--accent-amber);">
                         {formatCostText(getCostParts(activeReward).gx, getCostParts(activeReward).pts)}
@@ -757,12 +757,12 @@ export default function RewardsStore(props: Props) {
                   </button>
                 </div>
 
-                <div style="font-size:13px;padding:10px 12px;border-radius:8px;background:var(--bg-subtle);color:var(--ink-secondary);">
+                <div style="font-size:0.8125rem;padding:10px 12px;border-radius:8px;background:var(--bg-subtle);color:var(--ink-secondary);">
                   {activeReward.delivery_hint}
                 </div>
 
                 <div>
-                  <label style="display:block;font-size:12.5px;color:var(--ink-muted);margin-bottom:4px;">
+                  <label style="display:block;font-size:0.78125rem;color:var(--ink-muted);margin-bottom:4px;">
                     联系微信号（必填）
                   </label>
                   <input
@@ -780,7 +780,7 @@ export default function RewardsStore(props: Props) {
                   <>
                     <div class="grid-2">
                       <div>
-                        <label style="display:block;font-size:12.5px;color:var(--ink-muted);margin-bottom:4px;">
+                        <label style="display:block;font-size:0.78125rem;color:var(--ink-muted);margin-bottom:4px;">
                           收件人姓名（必填）
                         </label>
                         <input
@@ -793,7 +793,7 @@ export default function RewardsStore(props: Props) {
                         />
                       </div>
                       <div>
-                        <label style="display:block;font-size:12.5px;color:var(--ink-muted);margin-bottom:4px;">
+                        <label style="display:block;font-size:0.78125rem;color:var(--ink-muted);margin-bottom:4px;">
                           收件手机号（必填）
                         </label>
                         <input
@@ -807,7 +807,7 @@ export default function RewardsStore(props: Props) {
                       </div>
                     </div>
                     <div>
-                      <label style="display:block;font-size:12.5px;color:var(--ink-muted);margin-bottom:4px;">
+                      <label style="display:block;font-size:0.78125rem;color:var(--ink-muted);margin-bottom:4px;">
                         详细收货地址（必填）
                       </label>
                       <input
@@ -824,7 +824,7 @@ export default function RewardsStore(props: Props) {
                 )}
 
                 <div>
-                  <label style="display:block;font-size:12.5px;color:var(--ink-muted);margin-bottom:4px;">
+                  <label style="display:block;font-size:0.78125rem;color:var(--ink-muted);margin-bottom:4px;">
                     备注（选填）
                   </label>
                   <input
@@ -838,7 +838,7 @@ export default function RewardsStore(props: Props) {
                 </div>
 
                 {redeemError && (
-                  <div style="font-size:13px;color:var(--err);background:var(--err-soft);padding:10px 12px;border-radius:8px;">
+                  <div style="font-size:0.8125rem;color:var(--err);background:var(--err-soft);padding:10px 12px;border-radius:8px;">
                     {redeemError}
                   </div>
                 )}

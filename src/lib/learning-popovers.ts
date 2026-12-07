@@ -6,7 +6,7 @@ let enabled = true;
 try { enabled = localStorage.getItem(preferenceKey) !== "off"; } catch {}
 
 interface Block {
-  pairs: { term: HTMLButtonElement; plain: Text }[];
+  pairs: { term: HTMLButtonElement; plain: HTMLSpanElement }[];
   control: HTMLButtonElement;
 }
 
@@ -107,14 +107,21 @@ function initialize(region: HTMLElement) {
     term.addEventListener("focus", () => open(term));
     term.addEventListener("pointerleave", deferClose);
     term.addEventListener("blur", deferClose);
-    term.addEventListener("click", () => {
+    term.addEventListener("click", (event) => {
+      if (event.target instanceof Element && event.target.closest("mark[data-article-highlight]")) {
+        close();
+        return;
+      }
       if (pinned && active === term) close();
       else {
         open(term);
         pinned = active === term;
       }
     });
-    return { term, plain: document.createTextNode(term.textContent || "") };
+    // Keep the term replaceable when its text is split by article highlights.
+    const plain = document.createElement("span");
+    plain.textContent = term.textContent;
+    return { term, plain };
   });
   const block = { control, pairs };
   blocks.set(region, block);

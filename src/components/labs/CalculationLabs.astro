@@ -1,0 +1,96 @@
+---
+import LucideIcon from "@/components/LucideIcon.astro";
+
+const activities = [
+  { id: "A", label: "需求确认", duration: 3 },
+  { id: "B", label: "前端开发", duration: 4 },
+  { id: "C", label: "后端开发", duration: 5 },
+  { id: "D", label: "联调上线", duration: 3 },
+];
+const values = [
+  { id: "pv", label: "PV 计划价值", value: 100 },
+  { id: "ev", label: "EV 挣值", value: 90 },
+  { id: "ac", label: "AC 实际成本", value: 110 },
+  { id: "bac", label: "BAC 完工预算", value: 240 },
+];
+---
+
+<details class="labs-experiment">
+  <summary>
+    <span><strong>关键路径</strong><span>调整活动工期，观察项目工期和关键路径怎么变。</span></span>
+    <LucideIcon name="chevron-right" size={18} />
+  </summary>
+  <div class="labs-experiment-body" data-schedule-lab>
+    <p>A 完成后，B 和 C 可以并行。两个开发活动都完成后，才能开始 D。</p>
+    <div class="lab-fields">
+      {activities.map(({ id, label, duration }) => (
+        <label>{id} · {label}<input type="number" min="1" max="99" step="1" required value={duration} aria-label={`${id} ${label}工期（天）`} />天</label>
+      ))}
+    </div>
+    <p class="lab-result tabular" data-result role="status">项目工期 11 天。关键路径 A → C → D。</p>
+    <p>把 B 改成 5 天试试。两条关键路径并列时，只缩短其中一条，项目工期仍由另一条决定。</p>
+    <a class="labs-link" href="/exams/calculations/#topic-schedule">复习进度计算 <LucideIcon name="chevron-right" size={14} /></a>
+  </div>
+</details>
+
+<details class="labs-experiment">
+  <summary>
+    <span><strong>挣值与完工预测</strong><span>对比成本、进度偏差以及两种完工预测。</span></span>
+    <LucideIcon name="chevron-right" size={18} />
+  </summary>
+  <div class="labs-experiment-body" data-evm-lab>
+    <p>填入同一个状态日的数据，金额统一用万元。</p>
+    <div class="lab-fields">
+      {values.map(({ id, label, value }) => (
+        <label>{label}<input name={id} type="number" min="0" max="1000000" step="0.01" required value={value} aria-label={`${label}（万元）`} />万元</label>
+      ))}
+    </div>
+    <p class="lab-result tabular" role="status" data-result>CV −20 万元，SV −10 万元。剩余按预算单价完成时，EAC 为 260 万元。沿用当前成本效率时，EAC 为 293.33 万元。</p>
+    <p>CV 为负表示超支。SV 为负表示进度落后，单位仍是金额。</p>
+    <a class="labs-link" href="/exams/calculations/#topic-evm">复习挣值计算 <LucideIcon name="chevron-right" size={14} /></a>
+  </div>
+</details>
+
+<script>
+  function bindExperiment(selector: string, calculate: (values: number[]) => string, invalid: string) {
+    const section = document.querySelector(selector);
+    if (!section) return;
+    const fields = Array.from(section.querySelectorAll("input"));
+    const result = section.querySelector("[data-result]");
+    if (!result) return;
+    const update = () => {
+      result.textContent = fields.every((field) => field.validity.valid)
+        ? calculate(fields.map((field) => field.valueAsNumber))
+        : invalid;
+    };
+    section.addEventListener("input", update);
+    window.addEventListener("pageshow", update);
+    update();
+  }
+
+  bindExperiment("[data-schedule-lab]", ([a, b, c, d]) => {
+    const paths = b === c ? "A → B → D 和 A → C → D" : b > c ? "A → B → D" : "A → C → D";
+    return `项目工期 ${a + Math.max(b, c) + d} 天。关键路径 ${paths}。`;
+  }, "请填写 1 至 99 天的整数工期。");
+
+  const amount = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
+  bindExperiment("[data-evm-lab]", ([pv, ev, ac, bac]) => {
+    if (bac <= 0 || pv > bac || ev > bac) return "完工预算应大于 0，且计划价值与挣值均不得超过完工预算。";
+    const remaining = bac - ev;
+    const currentEfficiency = remaining === 0 ? ac : ac > 0 && ev > 0 ? bac * (ac / ev) : null;
+    const forecast = currentEfficiency === null
+      ? "EV 或 AC 为 0，暂无法按当前成本效率预测。"
+      : `沿用当前成本效率时，EAC 为 ${amount.format(currentEfficiency)} 万元。`;
+    const difference = (left: number, right: number) => amount.format(Math.round((left - right) * 100) / 100 || 0);
+    return `CV ${difference(ev, ac)} 万元，SV ${difference(ev, pv)} 万元。剩余按预算单价完成时，EAC 为 ${amount.format(ac + remaining)} 万元。${forecast}`;
+  }, "请填写 0 至 1,000,000 万元的数值，最多两位小数。");
+</script>
+
+<style>
+  .lab-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: 8px 14px; }
+  .lab-fields label { font-size: .875rem; }
+  .lab-fields input { display: inline-block; width: calc(100% - 3.2em); min-width: 0; min-height: 36px; margin: 4px 6px 0 0; padding-inline: 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--bg-surface); font-variant-numeric: tabular-nums; }
+  .lab-fields input:invalid { border-color: var(--err); }
+  .lab-result { padding-block: 11px; border-block: 1px solid var(--border-hairline); color: var(--brand); font-weight: 650; }
+  .lab-result + p { color: var(--ink-secondary); font-size: .9rem; }
+</style>

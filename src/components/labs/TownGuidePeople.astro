@@ -1,0 +1,53 @@
+---
+import TownFigure from "./TownFigure.astro";
+import { townFigureAppearance } from "./town-figure";
+
+// Horizontal positions follow the center slice of the hall artwork at every width.
+const spots = [
+  { x: 6, y: 51, pose: "sitting", action: "reading" },
+  { x: 17, y: 51, pose: "sitting", action: "studying" },
+  { x: 41, y: 68, pose: "walking" },
+  { x: 50, y: 91, pose: "greeting" },
+  { x: 60, y: 55, pose: "walking" },
+  { x: 74, y: 48, pose: "sitting", action: "reading" },
+  { x: 97, y: 48, pose: "sitting", action: "studying" },
+  { x: 32, y: 87, pose: "greeting" },
+  { x: 68, y: 87, pose: "walking" },
+];
+---
+
+<div class="town-guide-people" data-town-guide-people aria-hidden="true">
+  {spots.map(({ x, y, pose, action }, index) => {
+    const { haircut, style } = townFigureAppearance((index + 1) * 121213);
+    return (
+      <span class="town-resident" data-town-pose={pose} data-town-action={action} data-town-look={haircut} hidden={index >= 5}
+        style={{ ...style, "--left": `${x}%`, "--top": `${y}%` }}>
+        <TownFigure />
+      </span>
+    );
+  })}
+</div>
+
+<script>
+  import { paintTownFigure } from "./town-figure";
+
+  const actors = Array.from(document.querySelectorAll<HTMLElement>("[data-town-guide-people] .town-resident"));
+  const count = 5 + Math.floor(Math.random() * 3);
+  for (let index = 0; index < actors.length; index++) {
+    const swapIndex = index + Math.floor(Math.random() * (actors.length - index));
+    [actors[index], actors[swapIndex]] = [actors[swapIndex], actors[index]];
+    const actor = actors[index];
+    actor.hidden = index >= count;
+    if (!actor.hidden) paintTownFigure(actor, Math.floor(Math.random() * 2 ** 32));
+  }
+</script>
+
+<style>
+  .town-guide-people {
+    position: absolute;
+    inset: auto var(--guide-sides) 0;
+    height: var(--guide-floor);
+    pointer-events: none;
+  }
+  .town-guide-people :global([data-town-pose="sitting"] .town-shadow) { display: none; }
+</style>

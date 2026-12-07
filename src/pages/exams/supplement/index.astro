@@ -36,7 +36,7 @@ const filtered =
   <section class="wrap section-block">
     <div class="section-head">
       <div>
-        <h1 class="serif" style="margin:0;font-size:28px;">超纲新题专题</h1>
+        <h1 class="serif" style="margin:0;font-size:1.75rem;">超纲新题专题</h1>
         <p class="section-sub">28 道教材里找不到原话的新法规、AI 与数据政策真题，附官方出处和 6 道改编练习</p>
       </div>
       <a href="/exams/" class="btn btn-secondary btn-sm">← 返回题库</a>
@@ -74,7 +74,7 @@ const filtered =
             >
               <div>
                 <span class="badge badge-muted" style="margin-bottom:6px;">{item.group_name}</span>
-                <h2 class="card-title" style="font-size:17px;margin:4px 0 0;">{item.title}</h2>
+                <h2 class="card-title" style="font-size:1.0625rem;margin:4px 0 0;">{item.title}</h2>
               </div>
               <span class="badge badge-muted">🔒 登录后查看解析与出处</span>
             </a>
@@ -96,17 +96,17 @@ const filtered =
               </div>
             </div>
 
-            <h2 class="card-title" style="font-size:18px;">{item.title}</h2>
-            <p style="margin:8px 0;font-size:14.5px;line-height:1.78;">
+            <h2 class="card-title" style="font-size:1.125rem;">{item.title}</h2>
+            <p style="margin:8px 0;font-size:0.90625rem;line-height:1.78;">
               <strong>解题依据：</strong>
               {item.basis}
             </p>
-            <p style="margin:8px 0;font-size:14px;line-height:1.75;color:var(--ink-secondary);">
+            <p style="margin:8px 0;font-size:0.875rem;line-height:1.75;color:var(--ink-secondary);">
               <strong>核心考点：</strong>
               {item.learning}
             </p>
             {sources.length > 0 && (
-              <div style="margin-top:10px;font-size:13px;">
+              <div style="margin-top:10px;font-size:0.8125rem;">
                 官方原文：
                 {sources.map((s, idx) => (
                   <a href={s.url} target="_blank" rel="noopener noreferrer" style="color:var(--brand);margin-right:10px;text-decoration:underline;">

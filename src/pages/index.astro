@@ -1,358 +1,23 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
 import HomeSiteStats from "@/components/HomeSiteStats.astro";
+import StudyTown from "@/components/labs/StudyTown.astro";
 import WechatCode from "@/components/WechatCode.astro";
 import LucideIcon from "@/components/LucideIcon.astro";
 import { formatVersionLabel, getCachedSiteMeta } from "@/lib/cache";
-import { getLearnerRank } from "@/lib/leaderboard";
-import { beijingDate } from "@/lib/points";
 
 const db = Astro.locals.runtime.env.DB_CONTENT;
-const dbUser = Astro.locals.runtime.env.DB_USER;
 const user = Astro.locals.user;
-const today = beijingDate();
 
 const meta = await getCachedSiteMeta(db);
 const versionLabel = formatVersionLabel(meta, Astro.locals.runtime?.env?.CONTENT_VERSION || "");
-
-let dueReviewCount = 0;
-let userAttemptCount = 0;
-let userCorrectCount = 0;
-let todayAttemptCount = 0;
-let userReadDoneCount = 0;
-let todayPointsEarned = 0;
-let todayRankNo: number | null = null;
-let learnerRank: number | null = null;
-let recentViews: { article_id: string; series: string; title: string; slug?: string }[] = [];
-
-if (user) {
-  const todayUtcStart = new Date(`${today}T00:00:00+08:00`).toISOString();
-  const [due, att, todayAtt, readDone, todayPts, recentViewsRes, rank] = await Promise.all([
-    dbUser
-      .prepare("SELECT count(*) AS cnt FROM review_queue WHERE user_id = ? AND stage < 3 AND due_at <= datetime('now')")
-      .bind(user.id)
-      .first<{ cnt: number }>(),
-    dbUser
-      .prepare(
-        "SELECT count(*) AS cnt, COALESCE(SUM(is_correct), 0) AS correct FROM attempts WHERE user_id = ?"
-      )
-      .bind(user.id)
-      .first<{ cnt: number; correct: number }>(),
-    dbUser
-      .prepare("SELECT count(DISTINCT question_id) AS cnt FROM attempts WHERE user_id = ? AND created_at >= ?")
-      .bind(user.id, todayUtcStart)
-      .first<{ cnt: number }>(),
-    dbUser
-      .prepare("SELECT count(*) AS cnt FROM point_ledger WHERE user_id = ? AND event_type = 'read'")
-      .bind(user.id)
-      .first<{ cnt: number }>(),
-    dbUser
-      .prepare(
-        "SELECT COALESCE(SUM(delta), 0) AS total FROM point_ledger WHERE user_id = ? AND biz_date = ? AND delta > 0"
-      )
-      .bind(user.id, today)
-      .first<{ total: number }>(),
-    dbUser
-      .prepare(
-        `SELECT article_id, series, title, MAX(created_at) AS last_at
-         FROM article_view_logs
-         WHERE user_id = ?
-         GROUP BY article_id
-         ORDER BY last_at DESC
-         LIMIT 1`
-      )
-      .bind(user.id)
-      .all<{ article_id: string; series: string; title: string }>()
-      .catch(() => ({ results: [] })),
-    user.role === "learner" ? getLearnerRank(dbUser, user.id).catch(() => null) : Promise.resolve(null),
-  ]);
-
-  dueReviewCount = due?.cnt ?? 0;
-  userAttemptCount = att?.cnt ?? 0;
-  userCorrectCount = att?.correct ?? 0;
-  todayAttemptCount = todayAtt?.cnt ?? 0;
-  userReadDoneCount = readDone?.cnt ?? 0;
-  todayPointsEarned = todayPts?.total ?? 0;
-  learnerRank = rank;
-
-  if (todayPointsEarned > 0 && user.role === "learner") {
-    const rankRow = await dbUser
-      .prepare(
-        `SELECT count(*) + 1 AS rk FROM (
-           SELECT pl.user_id, SUM(pl.delta) AS pts
-           FROM point_ledger pl
-           JOIN users u ON u.id = pl.user_id
-           WHERE u.role = 'learner' AND pl.biz_date = ? AND pl.delta > 0
-           GROUP BY pl.user_id
-           HAVING SUM(pl.delta) > ?
-         )`
-      )
-      .bind(today, todayPointsEarned)
-      .first<{ rk: number }>();
-    todayRankNo = rankRow?.rk ?? null;
-  }
-
-  const rawViews = recentViewsRes.results || [];
-  if (rawViews.length > 0) {
-    const placeholders = rawViews.map(() => "?").join(",");
-    const slugRows = await db
-      .prepare(`SELECT id, series, route_slug AS slug FROM routed_articles WHERE id IN (${placeholders})`)
-      .bind(...rawViews.map((v) => v.article_id))
-      .all<{ id: string; series: string; slug: string }>();
-    const slugMap = new Map((slugRows.results || []).map((r) => [r.id, r]));
-    recentViews = rawViews.map((v) => ({
-      ...v,
-      slug: slugMap.get(v.article_id)?.slug,
-    }));
-  }
-}
-
-const bjHour = new Date(Date.now() + 8 * 3600 * 1000).getUTCHours();
-const greeting = bjHour < 11 ? "早上好" : bjHour < 14 ? "中午好" : bjHour < 18 ? "下午好" : "晚上好";
-const checkedInToday = Boolean(user && user.lastCheckinDate === today);
-const accuracy = userAttemptCount > 0 ? Math.round((userCorrectCount / userAttemptCount) * 100) : null;
-const resumeItem = recentViews.find((v) => Boolean(v.slug));
-const resumeHref = resumeItem ? `/${resumeItem.series}/${resumeItem.slug}/` : "/study/";
-const resumeLabel = resumeItem
-  ? `继续阅读：${resumeItem.title.slice(0, 14)}${resumeItem.title.length > 14 ? "…" : ""}`
-  : "从第 1 篇笔记开始";
-
-const totalQuestions =
-  Number(meta.general_count || 0) +
-  Number(meta.original_count || 0) +
-  Number(meta.textbook_ex_count || 0);
 ---
 
 <BaseLayout title="软考高项自学站 · xxxtxmgls.com" activeNav="home" versionLabel={versionLabel} compactHome={true} wrapMobileHeader={Boolean(user)}>
-  {user ? (
-    <section class="uh-stage">
-      <div class="wrap uh-wrap">
-        {user.role === "learner" ? (
-          <a id="home-overview" class="uh-rank-summary" href="/leaderboard/" data-member-rank>
-            <LucideIcon name="trophy" size={16} />
-            <span>累计学分排名</span>
-            {learnerRank !== null
-              ? <span>第 <strong class="tabular" data-rank-position>{learnerRank.toLocaleString("zh-CN")}</strong> 名</span>
-              : <span>暂不可用</span>}
-            <LucideIcon name="chevron-right" size={14} />
-          </a>
-        ) : <HomeSiteStats />}
-        <div class="uh-grid">
-          {/* Left: Personal Editorial Open-Canvas Greeting, Metrics & Primary Actions */}
-          <div class="uh-main">
-            <div class="uh-kicker">
-              <span class="gh-dot" aria-hidden="true"></span>
-              <span>目标考期 · {user.targetExam}</span>
-              <span class="gh-sep">·</span>
-              <span>连续打卡 {user.checkinStreak} 天</span>
-              {todayRankNo !== null && (
-                <>
-                  <span class="gh-sep">·</span>
-                  <a href="/leaderboard/" class="uh-rank-link">
-                    今日榜 #{todayRankNo}
-                  </a>
-                </>
-              )}
-            </div>
-
-            <h1 class="uh-title">{greeting}，{user.nickname}</h1>
-
-            <p class="uh-sub">
-              {dueReviewCount > 0
-                ? `有 ${dueReviewCount} 道错题已到复测时间，建议先清错题再学新章节。`
-                : todayAttemptCount >= user.dailyGoal
-                ? `今日 ${user.dailyGoal} 题目标已完成，继续看笔记或练一道下午案例。`
-                : `今日已完成 ${todayAttemptCount} / ${user.dailyGoal} 题目标，稳扎稳打推进。`}
-            </p>
-
-            <div class="uh-accent-line" aria-hidden="true"></div>
-
-            {/* Open Metrics Grid (De-boxed, directly on warm canvas) */}
-            <div class="uh-metrics" aria-label="学习进度概览">
-              <div class="uh-m-col">
-                <div class="uh-m-val tabular">
-                  {todayAttemptCount}<span class="uh-m-slash">/</span><span class="uh-m-subnum">{user.dailyGoal}</span>
-                </div>
-                <div class="uh-m-lbl">今日答题</div>
-              </div>
-
-              <a href="/review/" class="uh-m-col uh-m-link">
-                <div class:list={["uh-m-val", "tabular", { "is-amber": dueReviewCount > 0 }]}>
-                  {dueReviewCount}
-                </div>
-                <div class="uh-m-lbl">待复测错题</div>
-              </a>
-
-              <div class="uh-m-col">
-                <div class="uh-m-val tabular">
-                  {userAttemptCount}
-                  {accuracy !== null && <span class="uh-m-acc">{accuracy}%</span>}
-                </div>
-                <div class="uh-m-lbl">累计做题</div>
-              </div>
-
-              <div class="uh-m-col">
-                <div class="uh-m-val tabular">{userReadDoneCount}</div>
-                <div class="uh-m-lbl">已读篇章</div>
-              </div>
-            </div>
-
-            {/* Focused Primary Actions */}
-            <div class="uh-actions">
-              <a href={resumeHref} class="btn gh-btn-primary">
-                <span>{resumeLabel}</span>
-                <span class="gh-arrow" aria-hidden="true">→</span>
-              </a>
-              {dueReviewCount > 0 ? (
-                <a href="/review/" class="btn btn-secondary gh-btn-sec">
-                  复测错题 ({dueReviewCount})
-                </a>
-              ) : (
-                <a href="/learn/" class="btn btn-secondary gh-btn-sec">
-                  按章答题
-                </a>
-              )}
-              {!checkedInToday && (
-                <a href="/rewards/" class="uh-checkin-link">
-                  每日签到 +10 分 →
-                </a>
-              )}
-            </div>
-          </div>
-
-          {/* Right: De-boxed Editorial Hairline Entry List */}
-          <nav class="uh-list" aria-label="核心学习入口">
-            <a href="/study/" class="uh-row">
-              <span class="uh-row-ic is-brand">
-                <LucideIcon name="book-open" size={18} />
-              </span>
-              <span class="uh-row-body">
-                <span class="uh-row-title">学习笔记</span>
-                <span class="uh-row-desc">一节一篇重点提纲，附随堂小测</span>
-              </span>
-              <span class="uh-row-meta tabular">{meta.study_count || 120} 篇</span>
-              <LucideIcon name="chevron-right" size={16} style="color:var(--ink-muted);" />
-            </a>
-
-            <a href="/notes/" class="uh-row">
-              <span class="uh-row-ic is-amber">
-                <LucideIcon name="edit" size={18} />
-              </span>
-              <span class="uh-row-body">
-                <span class="uh-row-title">教材改写版</span>
-                <span class="uh-row-desc">用大白话和项目例子拆解生涩难点</span>
-              </span>
-              <span class="uh-row-meta tabular">{meta.notes_count || 402} 篇</span>
-              <LucideIcon name="chevron-right" size={16} style="color:var(--ink-muted);" />
-            </a>
-
-            <a href="/exams/" class="uh-row">
-              <span class="uh-row-ic is-brand">
-                <LucideIcon name="clipboard-check" size={18} />
-              </span>
-              <span class="uh-row-body">
-                <span class="uh-row-title">题库与专题训练</span>
-                <span class="uh-row-desc">历年机考真题、计算专题与章节练习</span>
-              </span>
-              <span class="uh-row-meta tabular">{totalQuestions || 1103}+ 题</span>
-              <LucideIcon name="chevron-right" size={16} style="color:var(--ink-muted);" />
-            </a>
-
-            <a href="/exams/cases/" class="uh-row">
-              <span class="uh-row-ic is-muted">
-                <LucideIcon name="history" size={18} />
-              </span>
-              <span class="uh-row-body">
-                <span class="uh-row-title">下午案例分析</span>
-                <span class="uh-row-desc">在线拟写要点，自动存草稿对照答案</span>
-              </span>
-              <span class="uh-row-meta tabular">{meta.case_count || 33} 题</span>
-              <LucideIcon name="chevron-right" size={16} style="color:var(--ink-muted);" />
-            </a>
-          </nav>
-        </div>
-      </div>
-    </section>
-  ) : (
+  {!user && (
     <section class="gh-stage">
       <div class="wrap gh-wrap">
         <HomeSiteStats />
-        <div class="gh-grid">
-          <div class="gh-copy">
-            <span class="gh-eyebrow">
-              <span class="gh-dot" aria-hidden="true"></span>
-              <span>xxxtxmgls.com 是一个免费、开源的高项自学网站。</span>
-            </span>
-            <h1 class="gh-title">
-              信息系统项目管理师
-              <span class="gh-title-accent">教材读薄，真题练透</span>
-            </h1>
-            <p class="gh-statement">
-              本站声明：不招收学员，所以无学费，不注册会员，更无会费。<br />
-              这里只有一群目标一致，共同学习的小伙伴。
-            </p>
-          </div>
-
-          {/* Right: 2x2 Clickable Architectural Module Bento */}
-          <div class="gh-bento" aria-label="核心学习模块">
-            <a href="/study/" class="gh-tile">
-              <div class="gh-tile-top">
-                <span class="gh-ic gh-ic-brand">
-                  <LucideIcon name="book-open" size={18} />
-                </span>
-                <span class="gh-tile-go" aria-hidden="true">↗</span>
-              </div>
-              <div class="gh-tile-num tabular">
-                {meta.study_count || "120"}<span class="gh-tile-unit">篇</span>
-              </div>
-              <div class="gh-tile-title">学习笔记</div>
-              <div class="gh-tile-sub">一节一篇重点提纲，标清教材页码</div>
-            </a>
-
-            <a href="/notes/" class="gh-tile">
-              <div class="gh-tile-top">
-                <span class="gh-ic gh-ic-amber">
-                  <LucideIcon name="edit" size={18} />
-                </span>
-                <span class="gh-tile-go" aria-hidden="true">↗</span>
-              </div>
-              <div class="gh-tile-num tabular">
-                {meta.notes_count || "402"}<span class="gh-tile-unit">篇</span>
-              </div>
-              <div class="gh-tile-title">教材改写版</div>
-              <div class="gh-tile-sub">白话拆解晦涩概念，配真实项目例</div>
-            </a>
-
-            <a href="/exams/" class="gh-tile">
-              <div class="gh-tile-top">
-                <span class="gh-ic gh-ic-brand">
-                  <LucideIcon name="clipboard-check" size={18} />
-                </span>
-                <span class="gh-tile-go" aria-hidden="true">↗</span>
-              </div>
-              <div class="gh-tile-num tabular">
-                {totalQuestions || "1103"}+<span class="gh-tile-unit">道</span>
-              </div>
-              <div class="gh-tile-title">历年真题与练习</div>
-              <div class="gh-tile-sub">近 11 批真题 + 24 章原创逐题解析</div>
-            </a>
-
-            <a href="/exams/cases/" class="gh-tile">
-              <div class="gh-tile-top">
-                <span class="gh-ic gh-ic-muted">
-                  <LucideIcon name="history" size={18} />
-                </span>
-                <span class="gh-tile-go" aria-hidden="true">↗</span>
-              </div>
-              <div class="gh-tile-num tabular">
-                {meta.case_count || "33"}<span class="gh-tile-unit">道</span>
-              </div>
-              <div class="gh-tile-title">下午案例大题</div>
-              <div class="gh-tile-sub">在线拟写要点，展开对照参考答案</div>
-            </a>
-          </div>
-        </div>
-
         {/* Bottom 4-Step Learning Loop Ribbon */}
         <div class="gh-flow" aria-label="四步自学闭环">
           <a href="/study/" class="gh-step">
@@ -387,7 +52,8 @@ const totalQuestions =
       </div>
     </section>
   )}
-  <section class="wrap home-essay-entry">
+  <StudyTown placement={user ? "member-home" : "guest-home"} />
+  <div class="wrap home-essay-entry">
     <a href="/exams/essays/" class="home-essay" aria-labelledby="home-essay-title">
       <div>
         <h2 id="home-essay-title">论文练习</h2>
@@ -395,8 +61,12 @@ const totalQuestions =
       </div>
       <LucideIcon name="chevron-right" size={18} />
     </a>
-  </section>
-  <section class="wrap home-wechat" aria-label="微信入口">
+  </div>
+  <details class="wrap home-wechat" open={!user}>
+    <summary class="home-wechat-summary">
+      <span>微信小程序与公众号</span>
+      <LucideIcon name="chevron-down" size={18} />
+    </summary>
     <div class="home-wechat-grid">
       <section class="home-wechat-entry" aria-labelledby="home-miniapp-title">
         <div>
@@ -417,6 +87,7 @@ const totalQuestions =
           <p>关注「信息系统项目管理师」，获取备考内容更新。</p>
         </div>
         <WechatCode
+          defer={Boolean(user)}
           src="/media/wechat-official-account-qr.webp"
           original="/media/wechat-official-account-qr.jpg"
           height={430}
@@ -424,7 +95,7 @@ const totalQuestions =
         />
       </section>
     </div>
-  </section>
+  </details>
 </BaseLayout>
 
 <style>
@@ -447,13 +118,13 @@ const totalQuestions =
 
   .home-essay h2 {
     margin: 0;
-    font-size: 19px;
+    font-size: 1.1875rem;
   }
 
   .home-essay p {
     margin: 6px 0 0;
     color: var(--ink-secondary);
-    font-size: 14px;
+    font-size: 0.875rem;
   }
 
   .home-essay:hover h2,
@@ -462,12 +133,39 @@ const totalQuestions =
     text-underline-offset: 0.2em;
   }
 
+  .home-wechat {
+    border-top: 1px solid var(--border-hairline);
+  }
+
+  .home-wechat-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 44px;
+    color: var(--ink-primary);
+    font-weight: 600;
+    list-style: none;
+    cursor: pointer;
+  }
+
+  .home-wechat-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .home-wechat-summary:hover {
+    color: var(--brand);
+  }
+
+  .home-wechat[open] .home-wechat-summary :global(.ui-ic) {
+    transform: rotate(180deg);
+  }
+
   .home-wechat-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 24px;
     padding-block: 16px 24px;
-    border-top: 1px solid var(--border-hairline);
   }
 
   .home-wechat-entry {
@@ -485,13 +183,13 @@ const totalQuestions =
   .home-wechat h2 {
     margin: 0;
     color: var(--ink-primary);
-    font-size: 19px;
+    font-size: 1.1875rem;
   }
 
   .home-wechat p {
     margin: 6px 0 0;
     color: var(--ink-secondary);
-    font-size: 14px;
+    font-size: 0.875rem;
   }
 
   @media (max-width: 720px) {
@@ -505,359 +203,6 @@ const totalQuestions =
       border-inline-start: 0;
       padding-top: 16px;
       border-top: 1px solid var(--border-hairline);
-    }
-  }
-
-  /* ==========================================================================
-     1-Screen Personal Workspace (Logged-In Home · Editorial Open-Canvas)
-     ========================================================================== */
-  .uh-stage {
-    position: relative;
-    width: 100%;
-    padding-block: 8px clamp(16px, 3.6vh, 40px);
-    overflow: hidden;
-  }
-
-  .uh-stage::after {
-    content: "";
-    position: absolute;
-    top: -16%;
-    right: 4%;
-    width: min(520px, 50vw);
-    height: min(420px, 50vh);
-    background: radial-gradient(circle, var(--brand-soft) 0%, transparent 70%);
-    opacity: 0.65;
-    pointer-events: none;
-  }
-
-  .uh-wrap {
-    position: relative;
-    z-index: 1;
-  }
-
-  .uh-rank-summary {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    width: fit-content;
-    min-height: 32px;
-    margin-bottom: 8px;
-    margin-inline-start: auto;
-    scroll-margin-top: var(--header-h);
-    color: var(--brand);
-    font-size: 13px;
-    line-height: 1.3;
-  }
-
-  .uh-rank-summary strong { font-size: 18px; font-weight: 750; }
-  .uh-rank-summary:hover span:first-of-type { text-decoration: underline; text-underline-offset: 3px; }
-
-  .uh-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1.06fr) minmax(0, 0.94fr);
-    gap: clamp(32px, 5vw, 72px);
-    align-items: center;
-  }
-
-  .uh-kicker {
-    display: inline-flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 7px;
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--ink-muted);
-    margin-bottom: clamp(10px, 1.6vh, 14px);
-  }
-
-  .uh-rank-link {
-    color: var(--brand);
-    font-weight: 600;
-  }
-
-  .uh-rank-link:hover {
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-
-  .uh-title {
-    margin: 0 0 clamp(8px, 1.4vh, 12px);
-    font-size: clamp(30px, 3.6vw, 42px);
-    font-weight: 800;
-    line-height: 1.18;
-    letter-spacing: -0.03em;
-    color: var(--ink-primary);
-  }
-
-  .uh-sub {
-    margin: 0;
-    font-size: clamp(14px, 1.2vw, 15px);
-    line-height: 1.65;
-    color: var(--ink-secondary);
-    max-width: 44ch;
-  }
-
-  .uh-accent-line {
-    width: 32px;
-    height: 2px;
-    border-radius: 999px;
-    background: var(--brand);
-    margin: clamp(16px, 2.4vh, 24px) 0;
-  }
-
-  .uh-metrics {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 16px;
-    margin-bottom: clamp(20px, 3vh, 28px);
-  }
-
-  .uh-m-col {
-    min-width: 0;
-  }
-
-  .uh-m-link:hover .uh-m-lbl {
-    color: var(--ink-primary);
-  }
-
-  .uh-m-val {
-    font-size: clamp(24px, 2.4vw, 30px);
-    font-weight: 800;
-    line-height: 1.1;
-    letter-spacing: -0.02em;
-    color: var(--ink-primary);
-    display: inline-flex;
-    align-items: baseline;
-  }
-
-  .uh-m-val.is-amber {
-    color: var(--accent-amber);
-  }
-
-  .uh-m-slash {
-    font-size: 0.65em;
-    font-weight: 400;
-    color: var(--ink-muted);
-    margin-inline: 2px;
-  }
-
-  .uh-m-subnum {
-    font-size: 0.65em;
-    font-weight: 600;
-    color: var(--ink-muted);
-  }
-
-  .uh-m-acc {
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--brand);
-    margin-left: 5px;
-  }
-
-  .uh-m-lbl {
-    margin-top: 5px;
-    font-size: 12.5px;
-    color: var(--ink-muted);
-    white-space: nowrap;
-  }
-
-  .uh-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px 14px;
-  }
-
-  .uh-checkin-link {
-    font-size: 13.5px;
-    font-weight: 600;
-    color: var(--brand);
-    padding: 4px 2px;
-  }
-
-  .uh-checkin-link:hover {
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-
-  /* Right Hairline Entry List */
-  .uh-list {
-    border-top: 1px solid var(--border-hairline);
-  }
-
-  .uh-row {
-    display: grid;
-    grid-template-columns: 34px minmax(0, 1fr) auto 16px;
-    align-items: center;
-    gap: 14px;
-    padding: clamp(14px, 2vh, 18px) 4px;
-    border-bottom: 1px solid var(--border-hairline);
-    transition: opacity 0.15s ease;
-  }
-
-  .uh-row:hover {
-    opacity: 0.72;
-  }
-
-  .uh-row:hover .uh-row-title {
-    color: var(--brand);
-  }
-
-  .uh-row-ic {
-    width: 34px;
-    height: 34px;
-    border-radius: 9px;
-    display: inline-grid;
-    place-items: center;
-    flex-shrink: 0;
-  }
-
-  .uh-row-ic.is-brand {
-    background: var(--brand-soft);
-    color: var(--brand);
-  }
-
-  .uh-row-ic.is-amber {
-    background: var(--accent-amber-soft);
-    color: var(--accent-amber);
-  }
-
-  .uh-row-ic.is-muted {
-    background: var(--bg-subtle);
-    color: var(--ink-secondary);
-  }
-
-  .uh-row-body {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-
-  .uh-row-title {
-    font-size: 15.5px;
-    font-weight: 700;
-    color: var(--ink-primary);
-    line-height: 1.3;
-    transition: color 0.15s ease;
-  }
-
-  .uh-row-desc {
-    font-size: 12.5px;
-    color: var(--ink-muted);
-    margin-top: 2px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .uh-row-meta {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--ink-muted);
-    white-space: nowrap;
-  }
-
-  @media (min-width: 860px) and (max-height: 720px) {
-    .uh-stage {
-      padding-block-end: 12px;
-    }
-
-    .uh-accent-line {
-      margin: 14px 0;
-    }
-
-    .uh-metrics {
-      margin-bottom: 18px;
-    }
-
-    .uh-row {
-      padding: 11px 4px;
-    }
-  }
-
-  @media (max-width: 859px) {
-    .uh-stage {
-      padding-block-end: 10px;
-    }
-
-    .uh-grid {
-      grid-template-columns: 1fr;
-      gap: 18px;
-    }
-
-    .uh-kicker {
-      font-size: 11.5px;
-      margin-bottom: 8px;
-    }
-
-    .uh-title {
-      font-size: clamp(24px, 6.6vw, 30px);
-      margin-bottom: 6px;
-    }
-
-    .uh-sub {
-      font-size: 13.5px;
-      line-height: 1.55;
-    }
-
-    .uh-accent-line {
-      margin: 12px 0;
-    }
-
-    .uh-metrics {
-      gap: 10px;
-      margin-bottom: 14px;
-    }
-
-    .uh-m-val {
-      font-size: 21px;
-    }
-
-    .uh-m-lbl {
-      font-size: 11.5px;
-      margin-top: 3px;
-    }
-
-    .uh-row {
-      padding: 11px 2px;
-      gap: 11px;
-      grid-template-columns: 30px minmax(0, 1fr) auto 16px;
-    }
-
-    .uh-row-ic {
-      width: 30px;
-      height: 30px;
-      border-radius: 8px;
-    }
-
-    .uh-row-title {
-      font-size: 14.5px;
-    }
-
-    .uh-row-desc {
-      font-size: 12px;
-    }
-  }
-
-  @media (max-width: 430px) and (max-height: 680px) {
-    .uh-stage {
-      padding-block-end: 6px;
-    }
-
-    .uh-accent-line {
-      display: none;
-    }
-
-    .uh-sub {
-      margin-bottom: 10px;
-    }
-
-    .uh-row {
-      padding: 9px 2px;
-    }
-
-    .uh-row-desc {
-      display: none;
     }
   }
 
@@ -897,189 +242,6 @@ const totalQuestions =
   .gh-wrap {
     position: relative;
     z-index: 1;
-  }
-
-  .gh-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
-    gap: clamp(28px, 4.2vw, 56px);
-    align-items: center;
-  }
-
-  /* Left Editorial Copy */
-  .gh-eyebrow {
-    display: inline-flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 7px;
-    padding: 5px 13px;
-    border-radius: var(--radius-pill);
-    background: var(--bg-surface);
-    border: 1px solid var(--border-hairline);
-    box-shadow: var(--shadow-xs);
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--ink-secondary);
-    margin-bottom: 10px;
-  }
-
-  .gh-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 999px;
-    background: var(--brand);
-    box-shadow: 0 0 0 3px var(--brand-soft);
-    flex-shrink: 0;
-  }
-
-  .gh-sep {
-    opacity: 0.45;
-  }
-
-  .gh-title {
-    margin: 0;
-    font-size: clamp(32px, 4vw, 48px);
-    font-weight: 800;
-    line-height: 1.18;
-    letter-spacing: -0.032em;
-    color: var(--ink-primary);
-  }
-
-  .gh-title-accent {
-    display: block;
-    color: var(--brand);
-    margin-top: 2px;
-  }
-
-  .gh-statement {
-    margin: clamp(12px, 2.1vh, 18px) 0 0;
-    color: var(--ink-secondary);
-    font-size: 11px;
-    line-height: 1.65;
-  }
-
-  .gh-btn-primary {
-    min-height: 44px;
-    padding: 0 22px;
-    background: var(--ink-primary);
-    color: var(--bg-surface);
-    box-shadow: 0 6px 18px rgba(20, 20, 19, 0.14);
-  }
-
-  .gh-btn-primary:hover {
-    background: var(--brand-solid);
-    color: #fff;
-    box-shadow: 0 8px 22px rgba(17, 94, 60, 0.22);
-  }
-
-  .gh-btn-primary:hover .gh-arrow {
-    transform: translateX(3px);
-  }
-
-  .gh-arrow {
-    display: inline-block;
-    transition: transform 0.16s ease;
-  }
-
-  .gh-btn-sec {
-    min-height: 44px;
-    padding: 0 18px;
-  }
-
-  /* Right 2x2 Interactive Bento */
-  .gh-bento {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px;
-  }
-
-  .gh-tile {
-    display: flex;
-    flex-direction: column;
-    padding: clamp(16px, 2.2vh, 22px) clamp(16px, 1.8vw, 22px);
-    border-radius: 18px;
-    background: var(--bg-surface);
-    border: 1px solid var(--border-hairline);
-    box-shadow: var(--shadow-sm);
-    transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
-  }
-
-  .gh-tile:hover {
-    border-color: var(--brand);
-    box-shadow: var(--shadow-md);
-    transform: translateY(-2px);
-  }
-
-  .gh-tile-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: clamp(12px, 1.8vh, 18px);
-  }
-
-  .gh-ic {
-    width: 36px;
-    height: 36px;
-    border-radius: 10px;
-    display: inline-grid;
-    place-items: center;
-  }
-
-  .gh-ic-brand {
-    background: var(--brand-soft);
-    color: var(--brand);
-  }
-
-  .gh-ic-amber {
-    background: var(--accent-amber-soft);
-    color: var(--accent-amber);
-  }
-
-  .gh-ic-muted {
-    background: var(--bg-subtle);
-    color: var(--ink-secondary);
-  }
-
-  .gh-tile-go {
-    font-size: 15px;
-    color: var(--ink-muted);
-    opacity: 0.55;
-    transition: opacity 0.16s ease, transform 0.16s ease, color 0.16s ease;
-  }
-
-  .gh-tile:hover .gh-tile-go {
-    opacity: 1;
-    color: var(--brand);
-    transform: translate(2px, -2px);
-  }
-
-  .gh-tile-num {
-    font-size: clamp(26px, 2.6vw, 32px);
-    font-weight: 800;
-    line-height: 1.1;
-    letter-spacing: -0.02em;
-    color: var(--ink-primary);
-  }
-
-  .gh-tile-unit {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--ink-muted);
-    margin-left: 4px;
-  }
-
-  .gh-tile-title {
-    margin-top: 8px;
-    font-size: 15px;
-    font-weight: 700;
-    color: var(--ink-primary);
-  }
-
-  .gh-tile-sub {
-    margin-top: 3px;
-    font-size: 12.5px;
-    line-height: 1.5;
-    color: var(--ink-muted);
   }
 
   /* Bottom 4-Step Learning Loop */
@@ -1123,7 +285,7 @@ const totalQuestions =
     border-radius: 8px;
     background: var(--brand-soft);
     color: var(--brand);
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 800;
     display: inline-grid;
     place-items: center;
@@ -1137,14 +299,14 @@ const totalQuestions =
   }
 
   .gh-step-body strong {
-    font-size: 13.5px;
+    font-size: 0.84375rem;
     font-weight: 700;
     color: var(--ink-primary);
     line-height: 1.3;
   }
 
   .gh-step-body span {
-    font-size: 12px;
+    font-size: 0.75rem;
     color: var(--ink-muted);
     margin-top: 2px;
     white-space: nowrap;
@@ -1152,116 +314,14 @@ const totalQuestions =
     text-overflow: ellipsis;
   }
 
-  /* Short Desktop Viewports (1366x768, 1280x720, etc.) */
   @media (min-width: 860px) and (max-height: 720px) {
-    .gh-stage {
-      padding-block-end: 14px;
-    }
-
-    .gh-title {
-      font-size: clamp(28px, 4.4vh, 38px);
-    }
-
-    .gh-tile {
-      padding: 13px 16px;
-    }
-
-    .gh-tile-top {
-      margin-bottom: 8px;
-    }
-
-    .gh-tile-num {
-      font-size: 24px;
-    }
-
-    .gh-flow {
-      margin-top: 16px;
-    }
-
-    .gh-step {
-      padding: 10px 14px;
-    }
+    .gh-stage { padding-block-end: 14px; }
+    .gh-flow { margin-top: 16px; }
+    .gh-step { padding: 10px 14px; }
   }
 
-  /* Tablet & Mobile 1-Screen Adaptation */
   @media (max-width: 859px) {
-    .gh-stage {
-      padding-block-end: 12px;
-    }
-
-    .gh-grid {
-      grid-template-columns: 1fr;
-      gap: 18px;
-    }
-
-    .gh-eyebrow {
-      font-size: 11.5px;
-      padding: 4px 10px;
-    }
-
-    .gh-title {
-      font-size: clamp(26px, 7vw, 34px);
-    }
-
-    .gh-btn-primary,
-    .gh-btn-sec {
-      min-height: 38px;
-      padding: 0 14px;
-      font-size: 13px;
-    }
-
-    .gh-bento {
-      gap: 10px;
-    }
-
-    .gh-tile {
-      padding: 14px;
-      border-radius: 14px;
-    }
-
-    .gh-tile-top {
-      margin-bottom: 8px;
-    }
-
-    .gh-ic {
-      width: 30px;
-      height: 30px;
-      border-radius: 8px;
-    }
-
-    .gh-tile-num {
-      font-size: 22px;
-    }
-
-    .gh-tile-title {
-      margin-top: 4px;
-      font-size: 13.5px;
-    }
-
-    .gh-tile-sub {
-      display: none;
-    }
-
-    .gh-flow {
-      display: none;
-    }
-  }
-
-  @media (max-width: 430px) and (max-height: 680px) {
-    .gh-stage {
-      padding-block-end: 8px;
-    }
-
-    .gh-title {
-      font-size: 24px;
-    }
-
-    .gh-tile {
-      padding: 11px 12px;
-    }
-
-    .gh-tile-top {
-      margin-bottom: 6px;
-    }
+    .gh-stage { padding-block-end: 12px; }
+    .gh-flow { display: none; }
   }
 </style>

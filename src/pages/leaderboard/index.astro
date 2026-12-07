@@ -13,6 +13,7 @@ interface LeaderRow {
   nickname: string;
   avatar_url: string;
   target_exam: string;
+  points_balance: number;
   points_lifetime: number;
   gx_coins_balance: number;
   gx_coins_lifetime: number;
@@ -25,14 +26,14 @@ interface LeaderRow {
 const topRes = await dbUser
   .prepare(
     `WITH leaders AS (
-       SELECT u.id, u.nickname, u.avatar_url, u.target_exam, u.points_lifetime,
+       SELECT u.id, u.nickname, u.avatar_url, u.target_exam, u.points_balance, u.points_lifetime,
               u.gx_coins_balance, u.gx_coins_lifetime, u.checkin_streak, u.created_at
        FROM users u
        WHERE u.role = 'learner'
        ORDER BY ${LEARNER_LEADERBOARD_ORDER}
        LIMIT 20
      )
-     SELECT u.id, u.nickname, u.avatar_url, u.target_exam, u.points_lifetime,
+     SELECT u.id, u.nickname, u.avatar_url, u.target_exam, u.points_balance, u.points_lifetime,
             u.gx_coins_balance, u.gx_coins_lifetime, u.checkin_streak,
             (SELECT count(*) FROM attempts a WHERE a.user_id = u.id) AS attempt_count,
             (SELECT count(DISTINCT v.article_id) FROM article_view_logs v
@@ -71,8 +72,13 @@ function avatarColor(index: number) {
               <th>阅读量</th>
               <th>做题量</th>
               <th>连续打卡</th>
-              {isLoggedIn && <th style="text-align:right;">GX 币</th>}
-              <th style="text-align:right;">累计学分</th>
+              {isLoggedIn && (
+                <>
+                  <th class="lb-amount">GX 币</th>
+                  <th class="lb-amount">当前学分</th>
+                </>
+              )}
+              <th class="lb-amount">累计学分</th>
             </tr>
           </thead>
           <tbody>
@@ -118,11 +124,14 @@ function avatarColor(index: number) {
                     )}
                   </td>
                   {isLoggedIn && (
-                    <td class="tabular lb-gx">
-                      <strong>{item.gx_coins_balance} GX</strong>
-                    </td>
+                    <>
+                      <td class="tabular lb-amount lb-gx">
+                        <strong>{item.gx_coins_balance} GX</strong>
+                      </td>
+                      <td class="tabular lb-amount lb-balance">{item.points_balance}</td>
+                    </>
                   )}
-                  <td class="tabular lb-pts">
+                  <td class="tabular lb-amount lb-pts">
                     <strong class="ic-inline">
                       <LucideIcon name="sparkles" size={14} />
                       <span>{item.points_lifetime}</span>
@@ -149,7 +158,7 @@ function avatarColor(index: number) {
     padding: 48px 16px;
     text-align: center;
     color: var(--ink-muted);
-    font-size: 14px;
+    font-size: 0.875rem;
   }
 
   .lb-table-wrap {
@@ -160,7 +169,7 @@ function avatarColor(index: number) {
   .lb-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 13.5px;
+    font-size: 0.84375rem;
   }
 
   .lb-table th,
@@ -173,7 +182,7 @@ function avatarColor(index: number) {
   .lb-table th {
     padding-top: 8px;
     padding-bottom: 10px;
-    font-size: 12.5px;
+    font-size: 0.78125rem;
     font-weight: 600;
     color: var(--ink-muted);
     white-space: nowrap;
@@ -225,23 +234,23 @@ function avatarColor(index: number) {
   }
 
   .lb-user-text strong {
-    font-size: 14px;
+    font-size: 0.875rem;
     color: var(--ink-primary);
     overflow-wrap: anywhere;
   }
 
   .lb-me-tag {
-    font-size: 11px;
+    font-size: 0.6875rem;
     padding: 1px 7px;
   }
 
   .lb-exam {
-    font-size: 12px;
+    font-size: 0.75rem;
     color: var(--ink-muted);
   }
 
   .lb-record {
-    font-size: 13px;
+    font-size: 0.8125rem;
     color: var(--ink-secondary);
     white-space: nowrap;
   }
@@ -249,11 +258,11 @@ function avatarColor(index: number) {
   .lb-completed {
     display: block;
     color: var(--ink-muted);
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   .lb-streak {
-    font-size: 13px;
+    font-size: 0.8125rem;
     white-space: nowrap;
   }
 
@@ -266,16 +275,22 @@ function avatarColor(index: number) {
     color: var(--ink-muted);
   }
 
-  .lb-gx {
-    text-align: right !important;
+  .lb-table .lb-amount {
+    text-align: right;
     white-space: nowrap;
+  }
+
+  .lb-gx {
     color: var(--accent-amber);
   }
 
+  .lb-balance {
+    color: var(--ink-secondary);
+    font-weight: 600;
+  }
+
   .lb-pts {
-    text-align: right !important;
-    white-space: nowrap;
-    font-size: 15px;
+    font-size: 0.9375rem;
     color: var(--brand);
   }
 
@@ -287,6 +302,6 @@ function avatarColor(index: number) {
     .lb-user-text { min-width: 0; }
     .lb-table th,
     .lb-record,
-    .lb-streak { font-size: 12px; }
+    .lb-streak { font-size: 0.75rem; }
   }
 </style>

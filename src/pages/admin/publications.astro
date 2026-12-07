@@ -1,11 +1,12 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
+import { denyAdminPage } from "@/lib/auth";
 import { GX_PUBLICATIONS } from "@/lib/gx-publication-options";
 import { listPendingGxPublications, reviewGxPublication } from "@/lib/gx-publications";
 
 const path = "/admin/publications/";
 const admin = Astro.locals.user;
-if (!admin || admin.role !== "admin") return Astro.redirect("/admin/login/");
+if (admin?.role !== "admin") return denyAdminPage(admin, Astro.url);
 Astro.response.headers.set("Cache-Control", "private, no-store");
 
 const db = Astro.locals.runtime.env.DB_USER;
@@ -62,13 +63,13 @@ const queue = await listPendingGxPublications(db);
   .review-page { max-width: 740px; padding-block: 28px 48px; }
   .review-page > a { color: var(--brand); }
   h1 { margin: 12px 0 22px; }
-  h2 { margin: 0; font-size: 18px; }
+  h2 { margin: 0; font-size: 1.125rem; }
   article { padding: 18px 0; border-top: 1px solid var(--border-hairline); overflow-wrap: anywhere; }
-  .meta { margin: 5px 0; color: var(--ink-secondary); font-size: 13px; }
+  .meta { margin: 5px 0; color: var(--ink-secondary); font-size: 0.8125rem; }
   .body { white-space: pre-wrap; }
   .review-error { color: var(--err); }
   form { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
-  label { display: grid; gap: 4px; color: var(--ink-secondary); font-size: 13px; }
+  label { display: grid; gap: 4px; color: var(--ink-secondary); font-size: 0.8125rem; }
   input { min-height: 34px; padding: 4px 8px; border: 1px solid var(--border-hairline); color: var(--ink-primary); background: transparent; }
   .actions { display: flex; gap: 8px; }
 </style>

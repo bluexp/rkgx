@@ -151,17 +151,17 @@ const sectionOrder = hasReferral ? ["referrer", "share"] : ["share", "referrer"]
 
 <style>
   .referrals { max-width: 680px; padding-block: 32px 64px; }
-  .back, .detail, label, dt { font-size: 14px; color: var(--ink-muted); }
+  .back, .detail, label, dt { font-size: 0.875rem; color: var(--ink-muted); }
   .back { color: var(--brand); }
   .brand-link { color: var(--brand); text-decoration: underline; }
-  h1 { margin: 16px 0 26px; font-size: clamp(30px, 6vw, 42px); }
+  h1 { margin: 16px 0 26px; font-size: clamp(1.875rem, calc(6vw * var(--font-scale)), 2.625rem); }
   section { padding-block: 24px; border-top: 1px solid var(--border-hairline); }
-  h2 { margin: 0 0 14px; font-size: 20px; }
+  h2 { margin: 0 0 14px; font-size: 1.25rem; }
   p { margin: 8px 0 14px; color: var(--ink-secondary); }
   strong { color: var(--ink-primary); overflow-wrap: anywhere; }
   .actions, dl { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
   dl { gap: 16px 44px; margin: 20px 0; }
-  dd { margin: 4px 0 0; font-size: 20px; font-weight: 700; }
+  dd { margin: 4px 0 0; font-size: 1.25rem; font-weight: 700; }
   label { display: block; margin-bottom: 6px; }
   input:not([type="hidden"]) { flex: 1 1 190px; min-width: 0; padding: 10px 12px; font: inherit; background: var(--bg-canvas); color: var(--ink-primary); border: 1px solid var(--border-strong); border-radius: 6px; }
   .error { color: var(--err); }

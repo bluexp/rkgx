@@ -18,14 +18,14 @@
 
 .admin-member-activity__header h2 {
   color: var(--ink-primary);
-  font-size: clamp(24px, 4vw, 32px);
+  font-size: clamp(1.5rem, calc(4vw * var(--font-scale)), 2rem);
   line-height: 1.2;
 }
 
 .admin-member-activity__header p,
 .admin-member-activity__note {
   color: var(--ink-secondary);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .admin-member-activity__header p:not(:empty) {
@@ -54,14 +54,14 @@
 .admin-member-activity__metrics dt,
 .admin-member-activity__rows dt {
   color: var(--ink-secondary);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .admin-member-activity__metrics dd,
 .admin-member-activity__retention {
   margin: 4px 0 0;
   color: var(--brand);
-  font-size: clamp(24px, 3vw, 32px);
+  font-size: clamp(1.5rem, calc(3vw * var(--font-scale)), 2rem);
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
@@ -70,17 +70,199 @@
 .admin-member-activity__metrics small {
   margin-left: 6px;
   color: var(--ink-muted);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 500;
   white-space: nowrap;
 }
+
+.admin-member-activity__metric {
+  position: relative;
+}
+
+.admin-member-activity__trend-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.admin-member-activity__trend-trigger::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.admin-member-activity__trend-trigger .ui-ic {
+  flex: none;
+}
+
+.admin-member-activity__trend-trigger:hover,
+.admin-member-activity__trend-trigger:focus-visible {
+  color: var(--brand);
+}
+
+.admin-member-activity__trend-dialog {
+  width: min(720px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  overflow: hidden;
+}
+
+.admin-member-activity__trend-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.admin-member-activity__trend-dialog::backdrop {
+  background: rgba(20, 20, 19, 0.45);
+}
+
+.admin-member-activity__trend-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.admin-member-activity__trend-header h3 {
+  font-size: 1.0625rem;
+}
+
+.admin-member-activity__trend-body {
+  padding: 14px 16px 18px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.activity-trend-chart {
+  --trend-plot-height: clamp(140px, 34vw, 210px);
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 10px;
+  margin-block: 20px 14px;
+  padding-inline-end: 4px;
+  color: var(--ink-secondary);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.activity-trend-chart__y {
+  position: relative;
+  height: var(--trend-plot-height);
+  width: 4ch;
+}
+
+.activity-trend-chart__y span {
+  position: absolute;
+  inset-inline-end: 0;
+  transform: translateY(-50%);
+}
+
+.activity-trend-chart__plot svg {
+  display: block;
+  width: 100%;
+  height: var(--trend-plot-height);
+  overflow: visible;
+  cursor: crosshair;
+}
+
+.activity-trend-chart__grid,
+.activity-trend-chart__cursor,
+.activity-trend-chart__line,
+.activity-trend-chart__mark {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.activity-trend-chart__grid { stroke: var(--border-hairline); }
+.activity-trend-chart__cursor { stroke: var(--ink-muted); stroke-dasharray: 3 4; }
+.activity-trend-chart__line { stroke: currentColor; stroke-width: 2; stroke-dasharray: var(--trend-dash, none); }
+.activity-trend-chart__mark { stroke: currentColor; stroke-width: 6; stroke-linecap: round; }
+
+.activity-trend-series--active24h { color: var(--accent-amber); --trend-dash: 5 3; }
+.activity-trend-series--active7d { color: var(--brand); }
+.activity-trend-series--focused7d { color: var(--ink-secondary); --trend-dash: 2 3; }
+
+.activity-trend-chart__dates {
+  position: relative;
+  height: 1.5em;
+  margin-top: 6px;
+}
+
+.activity-trend-chart__dates span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.activity-trend-chart__dates span:first-child { transform: none; }
+.activity-trend-chart__dates span:last-child { transform: translateX(-100%); }
+
+.activity-trend-chart__readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  align-items: start;
+  font-size: 0.8125rem;
+}
+
+.activity-trend-chart__readout label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-secondary);
+}
+
+.activity-trend-chart__readout select {
+  min-height: 36px;
+  font: inherit;
+  color: var(--ink-primary);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  padding-inline: 8px;
+}
+
+.activity-trend-chart__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  flex: 1 1 300px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.activity-trend-chart__legend > div,
+.activity-trend-chart__legend dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.activity-trend-chart__legend dd { margin: 0; font-weight: 600; }
+.activity-trend-chart__legend .activity-trend-series { width: 14px; border-top: 2px solid; }
+.activity-trend-chart__legend .activity-trend-series--active24h { border-top-style: dashed; }
+.activity-trend-chart__legend .activity-trend-series--focused7d { border-top-style: dotted; }
 
 .admin-member-activity__section {
   margin-top: 24px;
 }
 
 .admin-member-activity__section h3 {
-  font-size: 17px;
+  font-size: 1.0625rem;
 }
 
 .admin-member-activity__section > .admin-member-activity__note {
@@ -100,7 +282,7 @@
   gap: 10px;
   padding: 10px 0;
   border-bottom: 1px solid var(--border-hairline);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .admin-member-activity__distribution li {
@@ -157,7 +339,7 @@
   padding-top: 12px;
   border-top: 1px solid var(--border-hairline);
   color: var(--ink-secondary);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .admin-member-activity__definitions summary {
@@ -181,6 +363,6 @@
   .admin-member-activity__distribution li {
     grid-template-columns: 5.4em minmax(0, 1fr) minmax(4em, auto) minmax(3em, auto);
     gap: 7px;
-    font-size: 13px;
+    font-size: 0.8125rem;
   }
 }

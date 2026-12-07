@@ -7,13 +7,19 @@ export type LucideName =
   | "flame"
   | "lock"
   | "edit"
+  | "highlighter"
   | "key"
   | "star"
   | "book-open"
   | "clipboard-check"
   | "history"
   | "user"
+  | "users"
   | "sun"
+  | "type"
+  | "minus"
+  | "plus"
+  | "x"
   | "check"
   | "chevron-right"
   | "chevron-up"
@@ -58,6 +64,9 @@ const PATHS: Record<LucideName, { fill?: string; stroke: string }> = {
     stroke:
       '<path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/>',
   },
+  highlighter: {
+    stroke: '<path d="m9 11-6 6v3h9l3-3"/><path d="m12 12 4-4"/><path d="m12 15 6-6a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0l-6 6 4 4Z"/><path d="M3 20h18"/>',
+  },
   key: {
     fill: '<circle cx="7.5" cy="15.5" r="5.5" fill="currentColor" fill-opacity="0.16" stroke="none"/>',
     stroke:
@@ -87,10 +96,26 @@ const PATHS: Record<LucideName, { fill?: string; stroke: string }> = {
     fill: '<circle cx="12" cy="8" r="4" fill="currentColor" fill-opacity="0.14" stroke="none"/>',
     stroke: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="8" r="4"/>',
   },
+  users: {
+    fill: '<circle cx="9" cy="7" r="4" fill="currentColor" fill-opacity="0.14" stroke="none"/>',
+    stroke: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/><circle cx="9" cy="7" r="4"/>',
+  },
   sun: {
     fill: '<circle cx="12" cy="12" r="4" fill="currentColor" fill-opacity="0.16" stroke="none"/>',
     stroke:
       '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+  },
+  type: {
+    stroke: '<path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/>',
+  },
+  minus: {
+    stroke: '<path d="M5 12h14"/>',
+  },
+  plus: {
+    stroke: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  },
+  x: {
+    stroke: '<path d="m18 6-12 12"/><path d="m6 6 12 12"/>',
   },
   check: {
     stroke: '<path d="M20 6 9 17l-5-5"/>',

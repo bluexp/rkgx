@@ -8,11 +8,11 @@
   border-block: 1px solid var(--border-hairline);
 }
 
-.market-exchange h2 { margin: 0; font-size: 16px; font-weight: 800; }
-.market-exchange p { margin: 4px 0 0; font-size: 13px; color: var(--ink-secondary); }
+.market-exchange h2 { margin: 0; font-size: 1rem; font-weight: 800; }
+.market-exchange p { margin: 4px 0 0; font-size: 0.8125rem; color: var(--ink-secondary); }
 .market-exchange-form { margin: 0; min-width: 0; }
 .market-exchange-controls { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px; }
-.market-quantity { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.market-quantity { display: flex; align-items: center; gap: 8px; font-size: 0.8125rem; }
 .market-quantity input { width: 90px; min-height: 34px; padding: 4px 6px; background: transparent; color: var(--ink-primary); font: inherit; border: 1px solid var(--border-hairline); }
 .market-exchange .market-exchange-success { color: var(--brand); }
 .market-exchange .market-exchange-error { color: var(--err); }
@@ -22,5 +22,5 @@
 .market-use-links a:first-child { margin-right: 14px; }
 .market-use-links a + a { margin-left: 14px; }
 .market-use-links a:hover strong { color: var(--brand); }
-.market-use-links small { display: block; margin-top: 3px; color: var(--ink-secondary); font-size: 13px; }
+.market-use-links small { display: block; margin-top: 3px; color: var(--ink-secondary); font-size: 0.8125rem; }
 .market-use-links .ui-ic { flex: none; color: var(--ink-muted); }

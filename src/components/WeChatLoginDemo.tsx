@@ -113,21 +113,21 @@ export default function WeChatLoginDemo({ accountName, code, onClose }: Props) {
             style="width:8px;height:8px;border-radius:999px;background:var(--wechat);display:inline-block;box-shadow:0 0 0 3px rgba(7,193,96,0.18);"
             aria-hidden="true"
           />
-          <h2 style="margin:0;font-size:15px;font-weight:700;color:var(--ink-primary);">扫码登录演示</h2>
+          <h2 style="margin:0;font-size:0.9375rem;font-weight:700;color:var(--ink-primary);">扫码登录演示</h2>
         </div>
 
         <div style="display:flex;align-items:center;gap:6px;">
           <button
             type="button"
             onClick={() => setPaused((p) => !p)}
-            style="border:1px solid var(--border-hairline);background:var(--bg-subtle);color:var(--ink-secondary);border-radius:999px;padding:3px 9px;font-size:11.5px;cursor:pointer;"
+            style="border:1px solid var(--border-hairline);background:var(--bg-subtle);color:var(--ink-secondary);border-radius:999px;padding:3px 9px;font-size:0.71875rem;cursor:pointer;"
           >
             {paused ? "继续" : "暂停"}
           </button>
           <button
             type="button"
             onClick={replay}
-            style="border:1px solid var(--border-hairline);background:var(--bg-subtle);color:var(--ink-secondary);border-radius:999px;padding:3px 9px;font-size:11.5px;cursor:pointer;"
+            style="border:1px solid var(--border-hairline);background:var(--bg-subtle);color:var(--ink-secondary);border-radius:999px;padding:3px 9px;font-size:0.71875rem;cursor:pointer;"
           >
             重播
           </button>
@@ -136,7 +136,7 @@ export default function WeChatLoginDemo({ accountName, code, onClose }: Props) {
             onClick={onClose}
             aria-label="收起演示"
             title="收起演示"
-            style="border:0;background:transparent;color:var(--ink-muted);width:24px;height:24px;border-radius:999px;font-size:18px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;"
+            style="border:0;background:transparent;color:var(--ink-muted);width:24px;height:24px;border-radius:999px;font-size:1.125rem;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;"
           >
             ×
           </button>
@@ -158,7 +158,7 @@ export default function WeChatLoginDemo({ accountName, code, onClose }: Props) {
                 active ? "rgba(7,193,96,0.1)" : "var(--bg-subtle)"
               };color:${
                 active ? "var(--wechat)" : "var(--ink-muted)"
-              };border-radius:9px;padding:6px 4px;font-size:11.5px;font-weight:${
+              };border-radius:9px;padding:6px 4px;font-size:0.71875rem;font-weight:${
                 active ? "700" : "500"
               };cursor:pointer;transition:all 0.15s;white-space:nowrap;`}
             >
@@ -192,7 +192,7 @@ export default function WeChatLoginDemo({ accountName, code, onClose }: Props) {
           <div style="border-radius:26px;overflow:hidden;background:#ededed;color:#191919;display:flex;flex-direction:column;">
             {/* Phone Status Bar + Dynamic Island */}
             <div
-              style={`height:24px;padding:0 13px;display:flex;align-items:center;justify-content:space-between;font-size:9.5px;font-weight:700;position:relative;${
+              style={`height:24px;padding:0 13px;display:flex;align-items:center;justify-content:space-between;font-size:0.59375rem;font-weight:700;position:relative;${
                 step === 0 ? "background:#111312;color:#f5f5f5;" : "background:#ededed;color:#191919;"
               }`}
             >
@@ -201,7 +201,7 @@ export default function WeChatLoginDemo({ accountName, code, onClose }: Props) {
                 aria-hidden="true"
                 style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:54px;height:13px;border-radius:999px;background:#09090a;"
               />
-              <span style="display:inline-flex;align-items:center;gap:3px;font-size:8.5px;">
+              <span style="display:inline-flex;align-items:center;gap:3px;font-size:0.53125rem;">
                 <span>5G</span>
                 <span
                   style={`display:inline-block;width:13px;height:7.5px;border-radius:2px;border:1px solid ${
@@ -219,18 +219,18 @@ export default function WeChatLoginDemo({ accountName, code, onClose }: Props) {
 
             {/* WeChat Top Bar */}
             <div
-              style={`height:30px;padding:0 10px;display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:600;${
+              style={`height:30px;padding:0 10px;display:flex;align-items:center;justify-content:space-between;font-size:0.6875rem;font-weight:600;${
                 step === 0
                   ? "background:#111312;color:#ffffff;border-bottom:1px solid rgba(255,255,255,0.06);"
                   : "background:#ededed;color:#191919;border-bottom:1px solid rgba(0,0,0,0.06);"
               }`}
             >
-              <span style="font-size:14px;line-height:1;opacity:0.85;">‹</span>
+              <span style="font-size:0.875rem;line-height:1;opacity:0.85;">‹</span>
               <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
                 {step === 0 ? "扫一扫" : accountName}
               </span>
               {step === 0 ? (
-                <span style="font-size:9.5px;opacity:0.75;">相册</span>
+                <span style="font-size:0.59375rem;opacity:0.75;">相册</span>
               ) : (
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                   <circle cx="12" cy="8" r="4" />
@@ -273,10 +273,10 @@ export default function WeChatLoginDemo({ accountName, code, onClose }: Props) {
                     />
                   </div>
 
-                  <div style="position:relative;z-index:1;margin-top:20px;font-size:11px;font-weight:600;color:#ffffff;text-shadow:0 1px 4px rgba(0,0,0,0.6);">
+                  <div style="position:relative;z-index:1;margin-top:20px;font-size:0.6875rem;font-weight:600;color:#ffffff;text-shadow:0 1px 4px rgba(0,0,0,0.6);">
                     对准左侧二维码扫一扫
                   </div>
-                  <div style="position:relative;z-index:1;margin-top:4px;font-size:10px;color:rgba(255,255,255,0.78);">
+                  <div style="position:relative;z-index:1;margin-top:4px;font-size:0.625rem;color:rgba(255,255,255,0.78);">
                     进入「{accountName}」对话框
                   </div>
                 </div>
@@ -284,18 +284,18 @@ export default function WeChatLoginDemo({ accountName, code, onClose }: Props) {
                 /* STAGE 2 & 3: WeChat Official Account Chat */
                 <>
                   <div style="flex:1;padding:10px 8px 8px;overflow:hidden;display:flex;flex-direction:column;gap:8px;background:#ededed;">
-                    <div style="text-align:center;font-size:9px;color:#999;">刚刚</div>
+                    <div style="text-align:center;font-size:0.5625rem;color:#999;">刚刚</div>
 
                     {sent && (
                       <div style="display:flex;justify-content:flex-end;align-items:flex-start;gap:5px;animation:wcMsgIn 0.24s ease-out;">
                         <div
                           class="mono tabular"
-                          style="background:#95ec69;color:#111;padding:5px 8px;border-radius:6px;font-size:12.5px;font-weight:600;letter-spacing:0.06em;box-shadow:0 1px 1px rgba(0,0,0,0.04);"
+                          style="background:#95ec69;color:#111;padding:5px 8px;border-radius:6px;font-size:0.78125rem;font-weight:600;letter-spacing:0.06em;box-shadow:0 1px 1px rgba(0,0,0,0.04);"
                         >
                           {activeCode}
                         </div>
                         <div
-                          style="width:22px;height:22px;border-radius:4px;background:linear-gradient(135deg,#3b82f6,#60a5fa);color:#fff;font-size:9.5px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;"
+                          style="width:22px;height:22px;border-radius:4px;background:linear-gradient(135deg,#3b82f6,#60a5fa);color:#fff;font-size:0.59375rem;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;"
                         >
                           我
                         </div>
@@ -305,11 +305,11 @@ export default function WeChatLoginDemo({ accountName, code, onClose }: Props) {
                     {step === 2 && showReply && (
                       <div style="display:flex;justify-content:flex-start;align-items:flex-start;gap:5px;animation:wcMsgIn 0.28s ease-out;">
                         <div
-                          style="width:22px;height:22px;border-radius:999px;background:#ffffff;border:1.5px solid #115e3c;color:#115e3c;font-size:9.5px;font-weight:800;display:flex;align-items:center;justify-content:center;flex-shrink:0;"
+                          style="width:22px;height:22px;border-radius:999px;background:#ffffff;border:1.5px solid #115e3c;color:#115e3c;font-size:0.59375rem;font-weight:800;display:flex;align-items:center;justify-content:center;flex-shrink:0;"
                         >
                           高
                         </div>
-                        <div style="background:#ffffff;color:#191919;padding:7px 8px;border-radius:6px;font-size:10px;line-height:1.5;text-align:left;max-width:154px;box-shadow:0 1px 2px rgba(0,0,0,0.04);">
+                        <div style="background:#ffffff;color:#191919;padding:7px 8px;border-radius:6px;font-size:0.625rem;line-height:1.5;text-align:left;max-width:154px;box-shadow:0 1px 2px rgba(0,0,0,0.04);">
                           <div>✅ {activeCode} 验证成功，请返回网页（2 秒内自动登录）。</div>
                           <div style="margin-top:2px;">下次登录：</div>
                           <div>• 同一浏览器 180 天免登</div>
@@ -320,7 +320,7 @@ export default function WeChatLoginDemo({ accountName, code, onClose }: Props) {
 
                     {step === 2 && showReply && (
                       <div
-                        style="margin-top:auto;align-self:center;background:#07c160;color:#fff;font-size:10px;font-weight:600;padding:3px 9px;border-radius:999px;box-shadow:0 4px 12px rgba(7,193,96,0.32);animation:wcMsgIn 0.3s ease-out;"
+                        style="margin-top:auto;align-self:center;background:#07c160;color:#fff;font-size:0.625rem;font-weight:600;padding:3px 9px;border-radius:999px;box-shadow:0 4px 12px rgba(7,193,96,0.32);animation:wcMsgIn 0.3s ease-out;"
                       >
                         ✓ 网页端已自动完成登录
                       </div>
@@ -330,7 +330,7 @@ export default function WeChatLoginDemo({ accountName, code, onClose }: Props) {
                   <div style="height:36px;padding:4px 6px;background:#f7f7f7;border-top:1px solid rgba(0,0,0,0.06);display:flex;align-items:center;gap:4px;">
                     <div
                       class="mono tabular"
-                      style="flex:1;height:26px;background:#ffffff;border-radius:5px;padding:0 6px;display:flex;align-items:center;font-size:11.5px;font-weight:600;letter-spacing:0.06em;color:#191919;border:1px solid rgba(0,0,0,0.06);overflow:hidden;"
+                      style="flex:1;height:26px;background:#ffffff;border-radius:5px;padding:0 6px;display:flex;align-items:center;font-size:0.71875rem;font-weight:600;letter-spacing:0.06em;color:#191919;border:1px solid rgba(0,0,0,0.06);overflow:hidden;"
                     >
                       {inputPreview ? (
                         <>
@@ -338,13 +338,13 @@ export default function WeChatLoginDemo({ accountName, code, onClose }: Props) {
                           <span style="display:inline-block;width:1.5px;height:12px;background:#07c160;margin-left:2px;animation:wcCaret 0.9s infinite;" />
                         </>
                       ) : (
-                        <span style="font-family:var(--font-sans);font-size:9.5px;font-weight:400;letter-spacing:0;color:#9a9a9a;white-space:nowrap;">
+                        <span style="font-family:var(--font-sans);font-size:0.59375rem;font-weight:400;letter-spacing:0;color:#9a9a9a;white-space:nowrap;">
                           输入左侧 6 位数字…
                         </span>
                       )}
                     </div>
                     <div
-                      style={`height:26px;padding:0 8px;border-radius:5px;font-size:10.5px;font-weight:600;display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:all 0.15s;${
+                      style={`height:26px;padding:0 8px;border-radius:5px;font-size:0.65625rem;font-weight:600;display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:all 0.15s;${
                         typedCount === activeCode.length
                           ? "background:#07c160;color:#fff;animation:wcTapPulse 0.45s ease-in-out;"
                           : typedCount > 0
@@ -376,7 +376,7 @@ export default function WeChatLoginDemo({ accountName, code, onClose }: Props) {
         </div>
       </div>
 
-      <p style="margin:12px 0 0;font-size:12px;color:var(--ink-muted);text-align:center;line-height:1.55;">
+      <p style="margin:12px 0 0;font-size:0.75rem;color:var(--ink-muted);text-align:center;line-height:1.55;">
         注：每次扫码重登，都需发送左侧最新的 <strong style="color:var(--ink-secondary);">6 位数字</strong>。
       </p>
     </div>

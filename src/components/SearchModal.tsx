@@ -109,13 +109,13 @@ export default function SearchModal() {
             </div>
             <div class="search-results">
               {query.trim().length < 2 ? (
-                <div style="padding:20px 14px;font-size:13.5px;color:var(--ink-muted);">
+                <div style="padding:20px 14px;font-size:0.84375rem;color:var(--ink-muted);">
                   输入至少 2 个字，搜索笔记、教材改写版和真题。
                 </div>
               ) : loading ? (
-                <div style="padding:20px 14px;font-size:13.5px;color:var(--ink-muted);">搜索中…</div>
+                <div style="padding:20px 14px;font-size:0.84375rem;color:var(--ink-muted);">搜索中…</div>
               ) : results.length === 0 ? (
-                <div style="padding:20px 14px;font-size:13.5px;color:var(--ink-muted);">
+                <div style="padding:20px 14px;font-size:0.84375rem;color:var(--ink-muted);">
                   没找到「{query}」，换个简短关键词试试。
                 </div>
               ) : (
@@ -123,12 +123,12 @@ export default function SearchModal() {
                   <a key={`${r.entity_type}-${r.entity_id}`} class="search-item" href={r.url} onClick={() => setOpen(false)}>
                     <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px;">
                       <span class="badge badge-brand">{TYPE_LABEL[r.entity_type] || r.entity_type}</span>
-                      <span style="font-size:12px;color:var(--ink-muted);">{r.subtitle}</span>
+                      <span style="font-size:0.75rem;color:var(--ink-muted);">{r.subtitle}</span>
                     </div>
-                    <div style="font-weight:600;font-size:14.5px;color:var(--ink-primary);">{r.title}</div>
+                    <div style="font-weight:600;font-size:0.90625rem;color:var(--ink-primary);">{r.title}</div>
                     {r.excerpt && (
                       <div
-                        style="font-size:12.5px;color:var(--ink-secondary);margin-top:3px;"
+                        style="font-size:0.78125rem;color:var(--ink-secondary);margin-top:3px;"
                         dangerouslySetInnerHTML={{ __html: r.excerpt }}
                       />
                     )}

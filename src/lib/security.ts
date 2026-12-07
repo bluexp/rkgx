@@ -303,11 +303,23 @@ export async function cleanupExpiredSecurityRecords(db: D1Database): Promise<voi
   const now = new Date();
   const iso = now.toISOString();
   const oldestDate = beijingDate(new Date(now.getTime() - 7 * 86_400_000));
+  // A 30-day trend looks back a further seven days for its oldest rolling window.
+  const oldestActivityDay = beijingDate(new Date(now.getTime() - 36 * 86_400_000));
   await db.batch([
     db.prepare("DELETE FROM rate_limits WHERE expires_at <= ?").bind(Math.floor(now.getTime() / 1000)),
     db.prepare("DELETE FROM wechat_login_codes WHERE expires_at <= ?").bind(iso),
     db.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(iso),
+    db.prepare(
+      `INSERT INTO member_activity_access_days (biz_date, user_id, last_opened_at)
+       SELECT a.biz_date, u.id, max(julianday(a.created_at))
+       FROM content_access_daily a JOIN users u ON u.id = substr(a.actor_key, 3)
+       WHERE a.biz_date >= ?1 AND a.biz_date < ?2 AND a.kind IN ('article', 'question', 'case')
+         AND substr(a.actor_key, 1, 2) = 'u:' AND julianday(a.created_at) IS NOT NULL
+       GROUP BY a.biz_date, u.id
+       ON CONFLICT(biz_date, user_id) DO UPDATE SET last_opened_at = max(last_opened_at, excluded.last_opened_at)`
+    ).bind(oldestActivityDay, oldestDate),
     db.prepare("DELETE FROM content_access_daily WHERE biz_date < ?").bind(oldestDate),
+    db.prepare("DELETE FROM member_activity_access_days WHERE biz_date < ?").bind(oldestActivityDay),
     db.prepare("DELETE FROM article_limit_observations WHERE observed_at <= ?")
       .bind(Math.floor(now.getTime() / 1000) - ARTICLE_TEN_MINUTE_WINDOW.seconds),
     db.prepare("DELETE FROM content_limit_events WHERE biz_date < ?")
