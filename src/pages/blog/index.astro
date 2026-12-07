@@ -11,7 +11,7 @@ const posts = postsRes.results || [];
 ---
 
 <BaseLayout title="博客" activeNav="blog" wrapMobileHeader>
-  <section class="wrap section-block">
+  <section class="wrap section-block blog-section">
     <div class="section-head">
       <div>
         <h1 class="serif" style="margin:0;font-size:1.75rem;">博客</h1>
@@ -45,6 +45,7 @@ const posts = postsRes.results || [];
 </BaseLayout>
 
 <style>
+  .blog-section { padding-inline: clamp(16px, 4vw, 28px); }
   .growth-entry {
     display: inline-flex;
     align-items: center;
